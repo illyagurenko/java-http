@@ -44,7 +44,7 @@ public class Stage1ClientUnitTest {
   };
 
   private static final String[] InvalidUrls = {
-      "/relative", "https://localhost/", "http:/relative", "http://user@localhost/",
+      "/relative", "ftp://localhost/", "http:/relative", "http://user@localhost/",
       "http://localhost:0/", "http://localhost:65536/", "http://localhost:/", "http://local host/"
   };
 
