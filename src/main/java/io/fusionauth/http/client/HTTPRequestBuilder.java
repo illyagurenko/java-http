@@ -16,8 +16,10 @@
 package io.fusionauth.http.client;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,8 @@ import io.fusionauth.http.HTTPMethod;
 import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.client.internal.stage1.ClientRequest;
 import io.fusionauth.http.client.internal.stage1.RequestWriter;
+import io.fusionauth.http.client.internal.stage4.ContentCoding;
+import io.fusionauth.http.client.internal.stage4.RequestBody;
 
 /**
  * Mutable builder for repeated, sequential execution. Each execution uses a snapshot of the request.
@@ -51,16 +55,14 @@ public final class HTTPRequestBuilder {
   private final List<Map.Entry<String, String>> headers = new ArrayList<>();
   private final HTTPMethod method;
   private final URI uri;
-  private byte[] body;
+  private RequestBody body;
+  private String compression;
 
   HTTPRequestBuilder(HTTPClient client, HTTPMethod method, URI uri) {
     if (!Methods.contains(Objects.requireNonNull(method, "method"))) {
       throw new IllegalArgumentException("Unsupported HTTP method");
     }
-    String scheme = uri.getScheme();
-    if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) ||
-        uri.getHost() == null || uri.getRawUserInfo() != null ||
-        uri.getPort() == 0 || uri.getPort() > 65_535 || uri.getRawAuthority().endsWith(":")) {
+    if (!ClientRequest.supports(uri)) {
       throw new IllegalArgumentException("Expected an absolute HTTP or HTTPS URL with a host and an optional valid port");
     }
     this.client = client;
@@ -75,7 +77,7 @@ public final class HTTPRequestBuilder {
    * @throws NullPointerException if body is null
    */
   public HTTPRequestBuilder body(String body) {
-    this.body = body.getBytes(StandardCharsets.UTF_8);
+    this.body = RequestBody.bytes(body.getBytes(StandardCharsets.UTF_8));
     return this;
   }
 
@@ -86,7 +88,56 @@ public final class HTTPRequestBuilder {
    * @throws NullPointerException if body is null
    */
   public HTTPRequestBuilder body(byte[] body) {
-    this.body = body.clone();
+    this.body = RequestBody.bytes(body.clone());
+    return this;
+  }
+
+  /**
+   * Sets a file body. The client opens and closes its stream on each send. Keep the file unchanged during execution and redirects.
+   * @param file the source file
+   * @return this builder
+   * @throws NullPointerException if file is null
+   */
+  public HTTPRequestBuilder body(Path file) {
+    body = RequestBody.file(file);
+    return this;
+  }
+
+  /**
+   * Sets a one-shot body. The caller owns the stream until execution is invoked. The client then closes it
+   * on completion, failure or cancellation. Closing a blocked source must unblock its read for prompt cancellation.
+   * @param stream the source stream
+   * @param length the exact number of bytes, or -1 to use chunked transfer
+   * @return this builder
+   * @throws IllegalArgumentException if length is less than -1
+   * @throws NullPointerException if stream is null
+   */
+  public HTTPRequestBuilder body(InputStream stream, long length) {
+    body = RequestBody.stream(stream, length);
+    return this;
+  }
+
+  /**
+   * Compresses the body during sending and supplies its Content-Encoding header.
+   * @param encoding gzip or deflate
+   * @return this builder
+   * @throws IllegalArgumentException for an unsupported encoding
+   * @throws NullPointerException if encoding is null
+   */
+  public HTTPRequestBuilder compressBody(String encoding) {
+    compression = ContentCoding.requestEncoding(encoding);
+    return this;
+  }
+
+  /**
+   * Uses a snapshot of the form parts as the body and generates its Content-Type and boundary.
+   * Keep the files unchanged while the request is executing.
+   * @param form the multipart form
+   * @return this builder
+   * @throws NullPointerException if form is null
+   */
+  public HTTPRequestBuilder multipart(MultipartBodyBuilder form) {
+    body = form.snapshot();
     return this;
   }
 
@@ -131,6 +182,6 @@ public final class HTTPRequestBuilder {
   }
 
   private ClientRequest snapshot() {
-    return new ClientRequest(method, uri, List.copyOf(headers), body);
+    return new ClientRequest(method, uri, List.copyOf(headers), body, compression);
   }
 }

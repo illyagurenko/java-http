@@ -23,6 +23,9 @@ import java.nio.charset.StandardCharsets;
 import io.fusionauth.http.HTTPMethod;
 import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.HTTPValues.Protocols;
+import io.fusionauth.http.HTTPValues.TransferEncodings;
+import io.fusionauth.http.client.internal.stage4.ContentCoding;
+import io.fusionauth.http.client.internal.stage4.RequestBody;
 import io.fusionauth.http.util.HTTPTools;
 
 public final class RequestWriter {
@@ -37,7 +40,7 @@ public final class RequestWriter {
     return value.chars().allMatch(ch -> ch <= 255 && ch != '\n' && HTTPTools.isValueCharacter((byte) ch));
   }
 
-  static boolean isTokenCharacter(int ch) {
+  public static boolean isTokenCharacter(int ch) {
     // The shared HTTP token helper omits the backtick from the RFC token grammar.
     return ch == '`' || ch <= 127 && HTTPTools.isTokenCharacter((byte) ch);
   }
@@ -55,16 +58,30 @@ public final class RequestWriter {
     String host = ClientRequest.port(uri) == ClientRequest.defaultPort(uri) ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
     appendHeader(head, Headers.Host, host);
 
-    byte[] body = request.body();
-    if (body != null || request.method().is(HTTPMethod.POST) || request.method().is(HTTPMethod.PUT) || request.method().is(HTTPMethod.PATCH)) {
-      appendHeader(head, Headers.ContentLength, Integer.toString(body == null ? 0 : body.length));
+    RequestBody body = request.body();
+    long length = body == null ? 0 : body.length();
+    String compression = body == null ? null : request.compression();
+    String contentType = body == null ? null : body.contentType();
+    if (length == -1 || compression != null) {
+      appendHeader(head, Headers.TransferEncoding, TransferEncodings.Chunked);
+    } else if (body != null || request.method().is(HTTPMethod.POST) || request.method().is(HTTPMethod.PUT) || request.method().is(HTTPMethod.PATCH)) {
+      appendHeader(head, Headers.ContentLength, Long.toString(length));
     }
-    request.headers().forEach(header -> appendHeader(head, header.getKey(), header.getValue()));
+    if (compression != null) {
+      appendHeader(head, Headers.ContentEncoding, compression);
+    }
+    if (contentType != null) {
+      appendHeader(head, Headers.ContentType, contentType);
+    }
+    request.headers().stream()
+        .filter(field -> compression == null || !field.getKey().equalsIgnoreCase(Headers.ContentEncoding))
+        .filter(field -> contentType == null || !field.getKey().equalsIgnoreCase(Headers.ContentType))
+        .forEach(field -> appendHeader(head, field.getKey(), field.getValue()));
     head.append("\r\n");
 
     output.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
     if (body != null) {
-      output.write(body);
+      ContentCoding.write(body, length, compression, output);
     }
     output.flush();
   }

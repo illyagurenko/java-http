@@ -17,10 +17,12 @@ package io.fusionauth.http.client;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 import io.fusionauth.http.HTTPMethod;
+import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.client.internal.stage1.ClientRequest;
 import io.fusionauth.http.client.internal.stage1.ResponseParser;
 import io.fusionauth.http.client.internal.stage2.ExchangeExecutor;
@@ -39,6 +41,7 @@ import io.fusionauth.http.client.internal.stage2.Transport;
  * }</pre>
  */
 public final class HTTPClient implements AutoCloseable {
+  private final CookieStore cookieStore;
   private final ExchangeExecutor executor;
 
   /** Creates a client with the default configuration. */
@@ -53,17 +56,29 @@ public final class HTTPClient implements AutoCloseable {
    * @throws NullPointerException if configuration is null
    */
   public HTTPClient(HTTPClientConfiguration configuration) {
-    executor = new ExchangeExecutor(configuration.snapshot(), HTTPClient::response);
+    var settings = configuration.snapshot();
+    cookieStore = settings.cookieStore();
+    executor = new ExchangeExecutor(settings, this::response);
   }
 
   HTTPClient(HTTPClientConfiguration configuration, Supplier<Transport> transportFactory) {
-    executor = new ExchangeExecutor(configuration.snapshot(), transportFactory, HTTPClient::response);
+    var settings = configuration.snapshot();
+    cookieStore = settings.cookieStore();
+    executor = new ExchangeExecutor(settings, transportFactory, this::response);
   }
 
   /** Closes active requests and responses. Subsequent execution fails with an I/O error. */
   @Override
   public void close() {
     executor.close();
+  }
+
+  /**
+   * Returns this client's cookie store. A request's explicit Cookie header replaces automatic cookies for that hop.
+   * @return the active store, which may be shared if it was supplied in the configuration
+   */
+  public CookieStore cookieStore() {
+    return cookieStore;
   }
 
   /**
@@ -170,7 +185,8 @@ public final class HTTPClient implements AutoCloseable {
     return executor.executeAsync(request);
   }
 
-  private static HTTPResponse response(URI uri, ResponseParser.Result parsed) {
+  private HTTPResponse response(URI uri, ResponseParser.Result parsed) {
+    cookieStore.receive(uri, parsed.headers().getOrDefault(Headers.SetCookie, List.of()));
     return new HTTPResponse(uri, parsed.statusCode(), parsed.headers(), parsed.body());
   }
 }

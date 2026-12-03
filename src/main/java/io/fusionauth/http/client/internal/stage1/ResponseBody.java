@@ -20,31 +20,39 @@ import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProtocolException;
 import java.nio.charset.Charset;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import io.fusionauth.http.client.internal.stage4.ContentCoding;
 import io.fusionauth.http.io.FixedLengthInputStream;
 import io.fusionauth.http.io.PushbackInputStream;
-import io.fusionauth.http.util.HTTPTools;
 
 public final class ResponseBody {
   private final AtomicBoolean claimed = new AtomicBoolean();
+  private final AtomicBoolean finished = new AtomicBoolean();
+  private final List<String> encodings;
   private final InputStream input;
   private final long length;
   private final int maxBytes;
   private final Consumer<Boolean> release;
   private final boolean reusable;
+  private final BodyStream stream = new BodyStream();
 
   ResponseBody(InputStream input, Consumer<Boolean> release, long length, int maxBytes, boolean reusable) {
+    this(input, release, length, maxBytes, reusable, List.of());
+  }
+
+  ResponseBody(InputStream input, Consumer<Boolean> release, long length, int maxBytes, boolean reusable, List<String> encodings) {
     this.input = input;
     this.release = release;
     this.length = length;
     this.maxBytes = maxBytes;
     this.reusable = reusable;
+    this.encodings = List.copyOf(encodings);
   }
 
   static InputStream fixedLength(InputStream input, long length) {
@@ -68,7 +76,18 @@ public final class ResponseBody {
 
   public void close() {
     claimed.set(true);
-    release.accept(false);
+    try {
+      stream.close();
+    } catch (IOException ignored) {
+      // The lease was already released before decoder cleanup.
+    }
+  }
+
+  public InputStream stream() {
+    if (!claimed.compareAndSet(false, true)) {
+      throw new IllegalStateException("HTTP response body has already been consumed or closed");
+    }
+    return stream;
   }
 
   public String readString(Supplier<Charset> charset) throws IOException {
@@ -76,150 +95,97 @@ public final class ResponseBody {
       throw new IOException("HTTP response body has already been consumed or closed");
     }
 
-    boolean complete = false;
-    try {
-      if (length > maxBytes) {
+    try (InputStream stream = this.stream) {
+      if (encodings.isEmpty() && length > maxBytes) {
         throw new IOException("HTTP response exceeds the body buffer limit");
       }
       ByteArrayOutputStream content = new ByteArrayOutputStream(Math.min(maxBytes, 8192));
       byte[] buffer = new byte[8192];
+      Charset encoding = null;
       int read;
-      while ((read = input.read(buffer, 0, (int) Math.min(buffer.length, (long) maxBytes - content.size() + 1))) != -1) {
+      while ((read = stream.read(buffer, 0, (int) Math.min(buffer.length, (long) maxBytes - content.size() + 1))) != -1) {
         if (read > maxBytes - content.size()) {
           throw new IOException("HTTP response exceeds the body buffer limit");
         }
+        if (encoding == null) {
+          encoding = charset.get();
+        }
         content.write(buffer, 0, read);
       }
-      String decoded = content.size() == 0 ? "" : content.toString(charset.get());
-      complete = true;
-      return decoded;
+      return content.size() == 0 ? "" : content.toString(encoding);
     } catch (IllegalArgumentException e) {
       throw new IOException("Invalid response charset", e);
-    } finally {
+    }
+  }
+
+  private void finish(boolean complete) {
+    if (finished.compareAndSet(false, true)) {
       release.accept(complete && reusable);
     }
   }
 
-  /**
-   * The shared chunked decoder cannot distinguish incomplete framing from normal EOF and
-   * exposes no metadata limit. This decoder keeps both details within the connection contract.
-   */
-  static final class Chunked extends InputStream {
-    private final InputStream input;
-    private long remaining;
-    private boolean needEnding;
-    private boolean complete;
+  private final class BodyStream extends InputStream {
+    private InputStream decoded;
+    private boolean eof;
+    private final byte[] single = new byte[1];
 
-    Chunked(InputStream input) {
-      this.input = input;
+    @Override
+    public synchronized int read() throws IOException {
+      return read(single, 0, 1) == -1 ? -1 : single[0] & 0xFF;
     }
 
     @Override
-    public int read() throws IOException {
-      byte[] one = new byte[1];
-      return read(one, 0, 1) == -1 ? -1 : one[0] & 0xFF;
-    }
-
-    @Override
-    public int read(byte[] bytes, int offset, int count) throws IOException {
+    public synchronized int read(byte[] bytes, int offset, int count) throws IOException {
       Objects.checkFromIndexSize(offset, count, bytes.length);
       if (count == 0) {
         return 0;
       }
-      if (complete) {
+      if (eof) {
         return -1;
       }
-      if (remaining == 0) {
-        if (needEnding && !ResponseParser.readLine(input).isEmpty()) {
-          throw new ProtocolException("Missing HTTP chunk terminator");
-        }
-        remaining = chunkLength(ResponseParser.readLine(input));
-        if (remaining == 0) {
-          ResponseParser.readFields(input, null, ResponseParser.MaxHeaderBytes);
-          complete = true;
-          return -1;
-        }
-        needEnding = true;
-      }
-
-      int read = input.read(bytes, offset, (int) Math.min(count, remaining));
-      if (read == -1) {
-        throw new EOFException("Incomplete HTTP chunk data");
-      }
-      remaining -= read;
-      return read;
-    }
-
-    private static long chunkLength(String line) throws IOException {
-      int end = 0;
-      while (end < line.length() && line.charAt(end) <= 127 && HTTPTools.isHexadecimalCharacter((byte) line.charAt(end))) {
-        end++;
-      }
-      if (end == 0 || !validExtensions(line, end)) {
-        throw new ProtocolException("Invalid HTTP chunk size or extension");
+      if (finished.get()) {
+        throw new IOException("HTTP response body is closed");
       }
       try {
-        return Long.parseLong(line, 0, end, 16);
-      } catch (NumberFormatException e) {
-        throw new ProtocolException("HTTP chunk size is too large");
+        if (decoded == null) {
+          // Transfer framing belongs to the lease. Closing a decoder must not close a reusable socket.
+          decoded = ContentCoding.decode(new FilterInputStream(input) {
+            @Override
+            public void close() {
+            }
+          }, encodings);
+        }
+        int read = decoded.read(bytes, offset, count);
+        if (read == -1) {
+          closeDecoder();
+          eof = true;
+          finish(true);
+        }
+        return read;
+      } catch (IOException | RuntimeException e) {
+        finish(false);
+        try {
+          closeDecoder();
+        } catch (IOException closing) {
+          e.addSuppressed(closing);
+        }
+        throw e;
       }
     }
 
-    private static int skipWhitespace(String line, int index) {
-      while (index < line.length() && (line.charAt(index) == ' ' || line.charAt(index) == '\t')) {
-        index++;
-      }
-      return index;
+    @Override
+    public void close() throws IOException {
+      finish(false);
+      closeDecoder();
     }
 
-    private static int tokenEnd(String line, int index) {
-      while (index < line.length() && RequestWriter.isTokenCharacter(line.charAt(index))) {
-        index++;
+    private synchronized void closeDecoder() throws IOException {
+      if (decoded != null) {
+        InputStream stream = decoded;
+        decoded = null;
+        stream.close();
       }
-      return index;
-    }
-
-    private static boolean validExtensions(String line, int index) {
-      while (index < line.length()) {
-        index = skipWhitespace(line, index);
-        if (index == line.length() || line.charAt(index++) != ';') {
-          return false;
-        }
-        int nameStart = skipWhitespace(line, index);
-        index = tokenEnd(line, nameStart);
-        if (index == nameStart) {
-          return false;
-        }
-
-        int equals = skipWhitespace(line, index);
-        if (equals < line.length() && line.charAt(equals) == '=') {
-          int start = skipWhitespace(line, equals + 1);
-          if (start == line.length()) {
-            return false;
-          }
-          index = line.charAt(start) == '"' ? quotedEnd(line, start + 1) : tokenEnd(line, start);
-          if (index <= start) {
-            return false;
-          }
-        }
-      }
-      return true;
-    }
-
-    private static int quotedEnd(String line, int index) {
-      while (index < line.length()) {
-        char ch = line.charAt(index++);
-        if (ch == '"') {
-          return index;
-        }
-        if (ch == '\\' && index < line.length()) {
-          ch = line.charAt(index++);
-        }
-        if (!HTTPTools.isValueCharacter((byte) ch) || ch == '\n') {
-          return -1;
-        }
-      }
-      return -1;
     }
   }
+
 }

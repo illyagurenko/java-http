@@ -39,6 +39,8 @@ import io.fusionauth.http.client.internal.stage1.ClientRequest;
 import io.fusionauth.http.client.internal.stage1.RequestWriter;
 import io.fusionauth.http.client.internal.stage1.ResponseParser;
 import io.fusionauth.http.client.internal.stage3.TLSConnection;
+import io.fusionauth.http.client.internal.stage4.RedirectHandler;
+import io.fusionauth.http.client.internal.stage4.RequestBody;
 
 /** Runs request exchanges and owns the client transport resources. */
 public final class ExchangeExecutor implements AutoCloseable {
@@ -118,15 +120,19 @@ public final class ExchangeExecutor implements AutoCloseable {
   }
 
   public CompletableFuture<HTTPResponse> executeAsync(ClientRequest request) {
+    if (request.body() != null && !request.body().claim()) {
+      return CompletableFuture.failedFuture(new IOException("Request body stream has already been used"));
+    }
     Exchange exchange = new Exchange(request);
     synchronized (exchanges) {
-      if (closed) {
-        return CompletableFuture.failedFuture(new IOException("HTTP client is closed"));
+      if (!closed) {
+        exchanges.add(exchange);
+        executor.execute(exchange.task);
+        return exchange;
       }
-      exchanges.add(exchange);
-      executor.execute(exchange.task);
     }
-    return exchange;
+    exchange.closeSource();
+    return CompletableFuture.failedFuture(new IOException("HTTP client is closed"));
   }
 
   private void remove(Exchange exchange) {
@@ -137,10 +143,12 @@ public final class ExchangeExecutor implements AutoCloseable {
 
   private final class Exchange extends CompletableFuture<HTTPResponse> {
     private final AtomicBoolean finished = new AtomicBoolean();
+    private final RequestBody source;
     private final FutureTask<Void> task;
     private volatile ConnectionLease lease;
 
     private Exchange(ClientRequest request) {
+      source = request.body();
       task = new FutureTask<>(() -> run(request), null);
     }
 
@@ -159,6 +167,7 @@ public final class ExchangeExecutor implements AutoCloseable {
         active.close();
       }
       remove(this);
+      closeSource();
       return true;
     }
 
@@ -168,28 +177,46 @@ public final class ExchangeExecutor implements AutoCloseable {
 
     private void run(ClientRequest request) {
       try {
-        lease = pool.acquire(Route.of(request.uri()));
-        if (finished.get()) {
-          lease.close();
-          return;
-        }
-
-        Connection connection = lease.connection();
-        connection.connect(settings);
-        RequestWriter.write(request, new WriteTimeoutStream(connection, scheduler, settings.writeTimeoutMillis()));
-        ResponseParser.Result parsed = ResponseParser.read(request.method(), connection.input(), lease::finish, settings.maxBufferedBodyBytes());
-        HTTPResponse response = responseFactory.apply(request.uri(), parsed);
-        if (finished.compareAndSet(false, true)) {
-          remove(this);
-          if (super.complete(response)) {
+        RedirectHandler redirects = settings.followRedirects() ? new RedirectHandler(request, settings.maxRedirects()) : null;
+        while (!finished.get()) {
+          lease = pool.acquire(Route.of(request.uri()));
+          if (finished.get()) {
+            lease.close();
             return;
           }
+          Connection connection = lease.connection();
+          connection.connect(settings);
+          try {
+            var outgoing = RedirectHandler.decorate(request, settings.cookieStore());
+            RequestWriter.write(outgoing, new WriteTimeoutStream(connection, scheduler, settings.writeTimeoutMillis()));
+          } finally {
+            closeSource();
+          }
+          var parsed = ResponseParser.read(request.method(), connection.input(), lease::finish, settings.maxBufferedBodyBytes());
+          HTTPResponse response = responseFactory.apply(request.uri(), parsed);
+          boolean delivered = false;
+          try {
+            ClientRequest next = redirects == null ? null : redirects.next(request, response);
+            if (next != null) {
+              request = next;
+              continue;
+            }
+            if (finished.compareAndSet(false, true)) {
+              remove(this);
+              delivered = super.complete(response);
+            }
+            return;
+          } finally {
+            if (!delivered) {
+              response.close();
+            }
+          }
         }
-        response.close();
       } catch (Throwable failure) {
         if (lease != null) {
           lease.close();
         }
+        closeSource();
         if (finished.compareAndSet(false, true)) {
           remove(this);
           if (failure instanceof RejectedExecutionException) {
@@ -197,6 +224,12 @@ public final class ExchangeExecutor implements AutoCloseable {
           }
           super.completeExceptionally(failure);
         }
+      }
+    }
+
+    private void closeSource() {
+      if (source != null) {
+        source.close();
       }
     }
   }

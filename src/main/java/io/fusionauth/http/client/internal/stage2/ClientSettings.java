@@ -15,10 +15,12 @@
  */
 package io.fusionauth.http.client.internal.stage2;
 
+import io.fusionauth.http.client.CookieStore;
 import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
 
 /** Snapshot of client configuration used during request execution. */
 public record ClientSettings(int connectTimeoutMillis, int readTimeoutMillis, int writeTimeoutMillis, int poolAcquireTimeoutMillis,
                              int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost,
-                             SSLEngineFactory sslEngineFactory, int tlsHandshakeTimeoutMillis) {
+                             SSLEngineFactory sslEngineFactory, int tlsHandshakeTimeoutMillis, boolean followRedirects,
+                             int maxRedirects, CookieStore cookieStore) {
 }

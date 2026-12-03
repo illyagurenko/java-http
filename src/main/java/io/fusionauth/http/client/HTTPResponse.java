@@ -16,9 +16,14 @@
 package io.fusionauth.http.client;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -55,6 +60,15 @@ public final class HTTPResponse implements AutoCloseable {
     return body.readString(this::charset);
   }
 
+  /**
+   * Claims this response's decoded body stream. The caller must close the stream or this response.
+   * @return the stream, whose first read may initialize the content decoder
+   * @throws IllegalStateException if the body has already been claimed or closed
+   */
+  public InputStream bodyAsStream() {
+    return body.stream();
+  }
+
   /** Discards an unfinished body and its connection. Repeated closes have no effect. */
   @Override
   public void close() {
@@ -76,6 +90,41 @@ public final class HTTPResponse implements AutoCloseable {
    */
   public Map<String, List<String>> headers() {
     return headers;
+  }
+
+  /**
+   * Streams the decoded body to a temporary file beside the destination, then replaces the destination
+   * after the complete body has been received. The response body is closed by this method.
+   * @param destination the destination file
+   * @return the number of decoded bytes saved
+   * @throws IOException if the body cannot be read or the file cannot be saved
+   * @throws IllegalStateException if the body has already been claimed or closed
+   * @throws NullPointerException if destination is null
+   */
+  public long saveBody(Path destination) throws IOException {
+    Path target = destination.toAbsolutePath();
+    try (InputStream input = bodyAsStream()) {
+      Path temporary = Files.createTempFile(target.getParent(), ".java-http-", ".part");
+      try {
+        long count;
+        try (var output = Files.newOutputStream(temporary)) {
+          count = input.transferTo(output);
+        }
+        try {
+          Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ignored) {
+          Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+        }
+        return count;
+      } catch (IOException | RuntimeException failure) {
+        try {
+          Files.deleteIfExists(temporary);
+        } catch (IOException cleanup) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+    }
   }
 
   /**

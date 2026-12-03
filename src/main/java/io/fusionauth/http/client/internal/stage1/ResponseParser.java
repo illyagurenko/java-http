@@ -33,6 +33,7 @@ import io.fusionauth.http.HTTPValues.Connections;
 import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.HTTPValues.Protocols;
 import io.fusionauth.http.HTTPValues.TransferEncodings;
+import io.fusionauth.http.client.internal.stage4.ChunkedResponse;
 import io.fusionauth.http.util.HTTPTools;
 
 public final class ResponseParser {
@@ -68,6 +69,7 @@ public final class ResponseParser {
 
       boolean http11 = statusLine.startsWith(Protocols.HTTTP1_1);
       boolean reusable = http11 && !connectionClose(headers.get(Headers.Connection));
+      List<String> codings = headers.getOrDefault(Headers.ContentEncoding, List.of());
       ResponseBody body;
       if (method.is(HTTPMethod.HEAD) || status == 204 || status == 304) {
         body = new ResponseBody(InputStream.nullInputStream(), release, 0, maxBodyBytes, reusable);
@@ -77,15 +79,15 @@ public final class ResponseParser {
             encodings.size() != 1 || !TransferEncodings.Chunked.equalsIgnoreCase(encodings.getFirst())) {
           throw new ProtocolException("Unsupported HTTP transfer encoding");
         }
-        body = new ResponseBody(new ResponseBody.Chunked(input), release, -1, maxBodyBytes, reusable);
+        body = new ResponseBody(ChunkedResponse.decode(input), release, -1, maxBodyBytes, reusable, codings);
       } else if (lengths != null) {
         long length = contentLength(lengths);
-        body = new ResponseBody(ResponseBody.fixedLength(input, length), release, length, maxBodyBytes, reusable);
-        if (length == 0) {
+        body = new ResponseBody(ResponseBody.fixedLength(input, length), release, length, maxBodyBytes, reusable, codings);
+        if (length == 0 && codings.isEmpty()) {
           release.accept(reusable);
         }
       } else {
-        body = new ResponseBody(input, release, -1, maxBodyBytes, false);
+        body = new ResponseBody(input, release, -1, maxBodyBytes, false, codings);
       }
 
       headers.replaceAll((name, values) -> List.copyOf(values));
@@ -130,7 +132,11 @@ public final class ResponseParser {
     }
   }
 
-  static String readLine(InputStream input) throws IOException {
+  public static void readTrailers(InputStream input) throws IOException {
+    readFields(input, null, MaxHeaderBytes);
+  }
+
+  public static String readLine(InputStream input) throws IOException {
     ByteArrayOutputStream line = new ByteArrayOutputStream(128);
     int ch;
     while ((ch = input.read()) != -1) {

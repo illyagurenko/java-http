@@ -28,10 +28,13 @@ import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
  */
 public final class HTTPClientConfiguration {
   private int connectTimeoutMillis = 10_000;
+  private CookieStore cookieStore;
+  private boolean followRedirects = true;
   private int idleConnectionTimeoutMillis = 15_000;
   private int maxBufferedBodyBytes = 8 * 1024 * 1024;
   private int maxConnections = 64;
   private int maxConnectionsPerHost = 8;
+  private int maxRedirects = 10;
   private int poolAcquireTimeoutMillis = 30_000;
   private int readTimeoutMillis = 30_000;
   private SSLContext sslContext;
@@ -57,6 +60,27 @@ public final class HTTPClientConfiguration {
    */
   public HTTPClientConfiguration withConnectTimeout(Duration timeout) {
     connectTimeoutMillis = timeoutMillis(timeout);
+    return this;
+  }
+
+  /**
+   * Uses a supplied cookie store, which can be shared by multiple clients.
+   * @param store the store to use
+   * @return this configuration
+   * @throws NullPointerException if store is null
+   */
+  public HTTPClientConfiguration withCookieStore(CookieStore store) {
+    cookieStore = Objects.requireNonNull(store, "store");
+    return this;
+  }
+
+  /**
+   * Enables or disables automatic redirects. Enabled by default.
+   * @param enabled whether to follow eligible redirects
+   * @return this configuration
+   */
+  public HTTPClientConfiguration withFollowRedirects(boolean enabled) {
+    followRedirects = enabled;
     return this;
   }
 
@@ -187,10 +211,25 @@ public final class HTTPClientConfiguration {
     return this;
   }
 
+  /**
+   * Sets the maximum number of automatic redirects per exchange. The default is ten.
+   * @param max the non-negative limit, where zero rejects the first eligible redirect
+   * @return this configuration
+   * @throws IllegalArgumentException if the limit is negative
+   */
+  public HTTPClientConfiguration withMaxRedirects(int max) {
+    if (max < 0) {
+      throw new IllegalArgumentException("The redirect limit must be non-negative");
+    }
+    maxRedirects = max;
+    return this;
+  }
+
   ClientSettings snapshot() {
     return new ClientSettings(connectTimeoutMillis, readTimeoutMillis, writeTimeoutMillis, poolAcquireTimeoutMillis,
                               idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost,
-                              new SSLEngineFactory(sslContext, tlsProtocols), tlsHandshakeTimeoutMillis);
+                              new SSLEngineFactory(sslContext, tlsProtocols), tlsHandshakeTimeoutMillis,
+                              followRedirects, maxRedirects, cookieStore == null ? new CookieStore() : cookieStore);
   }
 
   private static int connectionLimit(int max) {

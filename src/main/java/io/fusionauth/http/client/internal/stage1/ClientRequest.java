@@ -20,13 +20,24 @@ import java.util.List;
 import java.util.Map;
 
 import io.fusionauth.http.HTTPMethod;
+import io.fusionauth.http.client.internal.stage4.RequestBody;
 
-public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, byte[] body) {
+public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, RequestBody body, String compression) {
+  public ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, byte[] body) {
+    this(method, uri, headers, body == null ? null : RequestBody.bytes(body), null);
+  }
+
   public static int port(URI uri) {
     return uri.getPort() == -1 ? defaultPort(uri) : uri.getPort();
   }
 
   static int defaultPort(URI uri) {
     return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+  }
+
+  public static boolean supports(URI uri) {
+    String scheme = uri.getScheme();
+    return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) && uri.getHost() != null &&
+        uri.getRawUserInfo() == null && uri.getPort() != 0 && uri.getPort() <= 65_535 && !uri.getRawAuthority().endsWith(":");
   }
 }

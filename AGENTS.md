@@ -76,6 +76,8 @@ git diff --check HEAD -- src
 
 В среде агента запуск `format.bat` завершился `AccessDeniedException` на файле `.lock` профиля IntelliJ IDEA. При такой ошибке запустите проверку из обычного PowerShell после закрытия IDEA либо проверьте изменённые строки в открытой IDE. В выводе пакетного скрипта проверяйте наличие `Start Failed` даже при нулевом коде выхода. Проверка `git diff --check` при этом доступна отдельно.
 
+Для проверки без закрытия IDEA можно запустить форматтер с временным профилем внутри `build`. Укажите отдельные `idea.config.path`, `idea.system.path`, `idea.plugins.path` и `idea.log.path` в файле, путь к которому задан через `IDEA_PROPERTIES`. Для `IDEA_VM_OPTIONS` используйте путь с обратными слешами, полученный через `Join-Path`: прямые слеши в этом пути приводят к `FINDSTR: Cannot open D:idea.vmoptions`. Временную схему Java с двухпробельным отступом передавайте через `-settings $javaHttpScheme`.
+
 ## Переиспользование HTTP-кода
 
 - Перед изменением протокольной логики найдите существующую реализацию в `src/main/java/io/fusionauth/http/`, включая пакеты `server`, `util` и `io`.
@@ -93,5 +95,6 @@ git diff --check HEAD -- src
 - Для подсчёта принятых TCP-соединений используйте `ThreadSafeCountingInstrumenter#getAcceptedConnections()`. У `CountingInstrumenter` такого метода нет.
 - В PowerShell используйте фильтр `rg -g '*Instrumenter.java' src/main/java/io/fusionauth/http/server`. Путь с `*` в позиционном аргументе передаётся в `rg` буквально и вызывает ошибку Windows 123.
 - Для временных исходников Java в Windows PowerShell используйте `[IO.File]::WriteAllText($path, $source)` с абсолютным путём. `Set-Content -Encoding utf8` в Windows PowerShell 5.1 добавляет BOM, из-за которого javac выдаёт `illegal character: '\ufeff'`.
+- Перед переносом клиентского кода во временную копию для серверного прогона выполните `& $javaHttpMaven @javaHttpMavenArgs compile` из корня. После последовательных правок одного адаптера проверьте его целиком, если javac сообщает `variable ... is already defined` или `method ... is already defined`.
 
 Каждый раз, когда Codex ошибается в команде сборки, пути или стиле кода, проверьте исправление и обновите `AGENTS.md` в той же задаче. Добавьте конкретный симптом и рабочую команду, путь или правило, которое предотвратит повторение. Если правило уже есть, уточните существующую запись. Для защиты можно показать эти изменения в истории `AGENTS.md`.
