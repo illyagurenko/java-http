@@ -15,6 +15,7 @@
  */
 package io.fusionauth.http.client.stage3;
 
+import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -42,6 +43,7 @@ import io.fusionauth.http.server.HTTPListenerConfiguration;
 import io.fusionauth.http.server.HTTPServer;
 import io.fusionauth.http.server.HTTPServerConfiguration;
 import io.fusionauth.http.server.ThreadSafeCountingInstrumenter;
+import org.testng.Assert;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -276,10 +278,10 @@ public class Stage3ClientIntegrationTest {
   @Test(dataProvider = "twoCases")
   public void explicitLegacyVersionWorksWithIsolatedCompatiblePolicy(int index) throws Exception {
     String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
-    String classpath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
-    Process process = new ProcessBuilder(java, "--add-exports=java.base/sun.security.x509=ALL-UNNAMED",
-                                         "--add-exports=java.base/sun.security.util=ALL-UNNAMED", "-cp", classpath,
-                                         Stage3LegacyTLS.class.getName(), LegacyVersions[index])
+    // The test and library classes can come from the module path in the parent JVM.
+    String classpath = String.join(File.pathSeparator, classpathEntry(Stage3LegacyTLS.class),
+                                   classpathEntry(HTTPClient.class), classpathEntry(Assert.class));
+    Process process = new ProcessBuilder(java, "-cp", classpath, Stage3LegacyTLS.class.getName(), LegacyVersions[index])
         .redirectErrorStream(true).start();
     try {
       assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Legacy TLS test JVM timed out");
@@ -287,6 +289,10 @@ public class Stage3ClientIntegrationTest {
     } finally {
       process.destroyForcibly();
     }
+  }
+
+  private static String classpathEntry(Class<?> type) throws java.net.URISyntaxException {
+    return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
   }
 
   private static void fragment(InputStream input, OutputStream output) throws Exception {

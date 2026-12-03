@@ -20,21 +20,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
-import java.util.Base64;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
-import io.fusionauth.http.BaseTest;
 import io.fusionauth.http.client.HTTPClientConfiguration;
 import io.fusionauth.http.security.SecurityTools;
-import sun.security.x509.X509CertImpl;
-import sun.security.x509.X500Name;
 
-final class TLSFixture extends BaseTest {
+final class TLSFixture {
   static final InetAddress Loopback = InetAddress.getLoopbackAddress();
 
   final Certificate leaf;
@@ -43,13 +40,8 @@ final class TLSFixture extends BaseTest {
   final SSLContext clientContext;
 
   TLSFixture() throws Exception {
-    var pair = generateNewRSAKeyPair();
-    var info = generateCertInfo(pair.getPublic(), "localhost");
-    info.setIssuer(new X500Name("CN=localhost"));
-    var issuer = X509CertImpl.newSigned(info, pair.getPrivate(), "SHA256withRSA");
-    var certificate = signCertificate(issuer, pair.getPrivate(), info, false);
-    leaf = SecurityTools.parseCertificate(pem("CERTIFICATE", certificate.getEncoded()));
-    key = SecurityTools.parsePrivateKey(pem("PRIVATE KEY", pair.getPrivate().getEncoded()));
+    leaf = SecurityTools.parseCertificate(readPem("localhost.pem"));
+    key = SecurityTools.parsePrivateKey(readPem("localhost-key.pem"));
     serverContext = SecurityTools.serverContext(leaf, key);
     clientContext = SecurityTools.clientContext(leaf);
   }
@@ -92,7 +84,12 @@ final class TLSFixture extends BaseTest {
     return socket;
   }
 
-  private static String pem(String type, byte[] bytes) {
-    return "-----BEGIN " + type + "-----\n" + Base64.getMimeEncoder().encodeToString(bytes) + "\n-----END " + type + "-----";
+  private static String readPem(String name) throws IOException {
+    try (InputStream input = TLSFixture.class.getResourceAsStream(name)) {
+      if (input == null) {
+        throw new IOException("Missing TLS test fixture " + name);
+      }
+      return new String(input.readAllBytes(), StandardCharsets.US_ASCII);
+    }
   }
 }
