@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage1;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -24,23 +24,24 @@ import java.net.ProtocolException;
 import java.nio.charset.Charset;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import io.fusionauth.http.io.FixedLengthInputStream;
 import io.fusionauth.http.io.PushbackInputStream;
 import io.fusionauth.http.util.HTTPTools;
 
-final class ResponseBody {
+public final class ResponseBody {
   private final AtomicBoolean claimed = new AtomicBoolean();
   private final InputStream input;
-  private final ConnectionLease lease;
   private final long length;
   private final int maxBytes;
+  private final Consumer<Boolean> release;
   private final boolean reusable;
 
-  ResponseBody(InputStream input, ConnectionLease lease, long length, int maxBytes, boolean reusable) {
+  ResponseBody(InputStream input, Consumer<Boolean> release, long length, int maxBytes, boolean reusable) {
     this.input = input;
-    this.lease = lease;
+    this.release = release;
     this.length = length;
     this.maxBytes = maxBytes;
     this.reusable = reusable;
@@ -65,12 +66,12 @@ final class ResponseBody {
     return new FixedLengthInputStream(new PushbackInputStream(completeInput, null), length);
   }
 
-  void close() {
+  public void close() {
     claimed.set(true);
-    lease.close();
+    release.accept(false);
   }
 
-  String readString(Supplier<Charset> charset) throws IOException {
+  public String readString(Supplier<Charset> charset) throws IOException {
     if (!claimed.compareAndSet(false, true)) {
       throw new IOException("HTTP response body has already been consumed or closed");
     }
@@ -95,7 +96,7 @@ final class ResponseBody {
     } catch (IllegalArgumentException e) {
       throw new IOException("Invalid response charset", e);
     } finally {
-      lease.finish(complete && reusable);
+      release.accept(complete && reusable);
     }
   }
 

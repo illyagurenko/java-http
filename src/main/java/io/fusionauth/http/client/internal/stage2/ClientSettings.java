@@ -13,20 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage2;
 
-import java.net.URI;
-import java.util.Locale;
-
-record Route(String scheme, String host, int port) {
-  static Route of(URI uri) {
-    String host = uri.getHost();
-    int scope = host.indexOf('%');
-    if (scope == -1) {
-      host = host.toLowerCase(Locale.ROOT);
-    } else {
-      host = host.substring(0, scope).toLowerCase(Locale.ROOT) + host.substring(scope);
-    }
-    return new Route(uri.getScheme().toLowerCase(Locale.ROOT), host, ClientRequest.port(uri));
-  }
+/** Snapshot of client configuration used during request execution. */
+public record ClientSettings(int connectTimeoutMillis, int readTimeoutMillis, int writeTimeoutMillis, int poolAcquireTimeoutMillis,
+                             int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost) {
 }

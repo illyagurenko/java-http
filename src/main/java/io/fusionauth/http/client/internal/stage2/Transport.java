@@ -13,16 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage2;
 
-import java.net.URI;
-import java.util.List;
-import java.util.Map;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 
-import io.fusionauth.http.HTTPMethod;
+public interface Transport extends AutoCloseable {
+  @Override
+  void close();
 
-record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, byte[] body) {
-  static int port(URI uri) {
-    return uri.getPort() == -1 ? 80 : uri.getPort();
-  }
+  void connect(Route route, ClientSettings settings) throws IOException;
+
+  InputStream input() throws IOException;
+
+  OutputStream output() throws IOException;
 }

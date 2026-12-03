@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import io.fusionauth.http.HTTPValues.Headers;
+import io.fusionauth.http.client.internal.stage1.ResponseBody;
 import io.fusionauth.http.util.HTTPTools;
 
 /**

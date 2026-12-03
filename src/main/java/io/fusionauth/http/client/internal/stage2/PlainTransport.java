@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage2;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
@@ -36,7 +36,7 @@ final class PlainTransport implements Transport {
   }
 
   @Override
-  public void connect(Route route, HTTPClientConfiguration.Settings settings) throws IOException {
+  public void connect(Route route, ClientSettings settings) throws IOException {
     socket.connect(new InetSocketAddress(route.host(), route.port()), settings.connectTimeoutMillis());
     socket.setSoTimeout(settings.readTimeoutMillis());
   }

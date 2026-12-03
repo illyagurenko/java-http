@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage2;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
@@ -31,11 +31,11 @@ final class ConnectionPool implements AutoCloseable {
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition changed = lock.newCondition();
   private final LongSupplier nanoTime;
-  private final HTTPClientConfiguration.Settings settings;
+  private final ClientSettings settings;
   private final Supplier<Transport> transportFactory;
   private boolean closed;
 
-  ConnectionPool(HTTPClientConfiguration.Settings settings, LongSupplier nanoTime, Supplier<Transport> transportFactory) {
+  ConnectionPool(ClientSettings settings, LongSupplier nanoTime, Supplier<Transport> transportFactory) {
     this.settings = settings;
     this.nanoTime = nanoTime;
     this.transportFactory = transportFactory;

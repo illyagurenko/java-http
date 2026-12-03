@@ -1,6 +1,6 @@
 ﻿# План реализации HTTP-клиента
 
-Клиент реализуем на JDK 21. Новые классы размещаем в `src/main/java/io/fusionauth/http/client/`, тесты TestNG — в соответствующем пакете под `src/test/java/io/fusionauth/http/client/`. В репозитории уже есть сервер в `server/`, общие HTTP-типы, потоки в `io/`, утилиты в `util/` и TLS-утилиты в `security/`. Сервер и его тесты используем через существующие интерфейсы. Для доступа к клиенту с module path на этапе реализации добавим `exports io.fusionauth.http.client;` в `module-info.java`. Внутренние компоненты оставим с пакетным доступом.
+Клиент реализуем на JDK 21. Под `src/main/java/io/fusionauth/http/client/` публичный API размещаем в корневом пакете, внутренние классы этапа — в его подпакете `internal.stageN`. Для тестов TestNG каждого этапа используем `src/test/java/io/fusionauth/http/client/stageN/`. В репозитории уже есть сервер в `server/`, общие HTTP-типы, потоки в `io/`, утилиты в `util/` и TLS-утилиты в `security/`. Сервер и его тесты используем через существующие интерфейсы. В `module-info.java` экспортируем пакет публичного API `io.fusionauth.http.client`.
 
 За синтаксис и семантику HTTP отвечают RFC 9112 и 9110. Они заменяют соответствующие части RFC 7230, 7231 и 7235. RFC 9111 заменяет RFC 7234. Пул переиспользует транспорт, а кэширование HTTP-ответов выходит за рамки требований. [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112) · [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) · [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111)
 

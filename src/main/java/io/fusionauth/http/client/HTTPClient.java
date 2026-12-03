@@ -16,23 +16,15 @@
 package io.fusionauth.http.client;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.net.URI;
-import java.util.HashSet;
-import java.util.Set;
-import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import io.fusionauth.http.HTTPMethod;
+import io.fusionauth.http.client.internal.stage1.ClientRequest;
+import io.fusionauth.http.client.internal.stage1.ResponseParser;
+import io.fusionauth.http.client.internal.stage2.ExchangeExecutor;
+import io.fusionauth.http.client.internal.stage2.Transport;
 
 /**
  * Thread-safe HTTP/1.1 client. Requests use virtual threads and a shared pool of TCP connections.
@@ -47,12 +39,7 @@ import io.fusionauth.http.HTTPMethod;
  * }</pre>
  */
 public final class HTTPClient implements AutoCloseable {
-  private final Set<Exchange> exchanges = new HashSet<>();
-  private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-  private final ConnectionPool pool;
-  private final ScheduledThreadPoolExecutor scheduler;
-  private final HTTPClientConfiguration.Settings settings;
-  private boolean closed;
+  private final ExchangeExecutor executor;
 
   /** Creates a client with the default configuration. */
   public HTTPClient() {
@@ -66,34 +53,17 @@ public final class HTTPClient implements AutoCloseable {
    * @throws NullPointerException if configuration is null
    */
   public HTTPClient(HTTPClientConfiguration configuration) {
-    this(configuration, PlainTransport::new);
+    executor = new ExchangeExecutor(configuration.snapshot(), HTTPClient::response);
   }
 
   HTTPClient(HTTPClientConfiguration configuration, Supplier<Transport> transportFactory) {
-    settings = configuration.snapshot();
-    pool = new ConnectionPool(settings, System::nanoTime, transportFactory);
-    scheduler = new ScheduledThreadPoolExecutor(1, Thread.ofPlatform().daemon().name("java-http-client-timer").factory());
-    scheduler.setRemoveOnCancelPolicy(true);
-    int sweepMillis = Math.min(1_000, settings.idleConnectionTimeoutMillis());
-    scheduler.scheduleWithFixedDelay(pool::expireIdle, sweepMillis, sweepMillis, TimeUnit.MILLISECONDS);
+    executor = new ExchangeExecutor(configuration.snapshot(), transportFactory, HTTPClient::response);
   }
 
   /** Closes active requests and responses. Subsequent execution fails with an I/O error. */
   @Override
   public void close() {
-    Set<Exchange> active;
-    synchronized (exchanges) {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      active = Set.copyOf(exchanges);
-    }
-    var cancelled = active.stream().filter(Exchange::abort).toList();
-    pool.close();
-    executor.shutdownNow();
-    scheduler.shutdownNow();
-    cancelled.forEach(exchange -> exchange.publishCancellation(true));
+    executor.close();
   }
 
   /**
@@ -193,114 +163,14 @@ public final class HTTPClient implements AutoCloseable {
   }
 
   HTTPResponse execute(ClientRequest request) throws IOException {
-    CompletableFuture<HTTPResponse> response = executeAsync(request);
-    try {
-      return response.get();
-    } catch (InterruptedException e) {
-      if (!response.cancel(true)) {
-        // Final headers can win the completion race while the caller is being interrupted.
-        response.thenAccept(HTTPResponse::close);
-      }
-      Thread.currentThread().interrupt();
-      InterruptedIOException interrupted = new InterruptedIOException("Interrupted waiting for the HTTP response");
-      interrupted.initCause(e);
-      throw interrupted;
-    } catch (CancellationException e) {
-      throw new IOException("HTTP request was cancelled", e);
-    } catch (ExecutionException e) {
-      if (e.getCause() instanceof IOException ioException) {
-        throw ioException;
-      }
-      if (e.getCause() instanceof RuntimeException runtimeException) {
-        throw runtimeException;
-      }
-      if (e.getCause() instanceof Error error) {
-        throw error;
-      }
-      throw new IOException("HTTP request failed", e.getCause());
-    }
+    return executor.execute(request);
   }
 
   CompletableFuture<HTTPResponse> executeAsync(ClientRequest request) {
-    Exchange exchange = new Exchange(request);
-    synchronized (exchanges) {
-      if (closed) {
-        return CompletableFuture.failedFuture(new IOException("HTTP client is closed"));
-      }
-      exchanges.add(exchange);
-      executor.execute(exchange.task);
-    }
-    return exchange;
+    return executor.executeAsync(request);
   }
 
-  private void remove(Exchange exchange) {
-    synchronized (exchanges) {
-      exchanges.remove(exchange);
-    }
-  }
-
-  private final class Exchange extends CompletableFuture<HTTPResponse> {
-    private final AtomicBoolean finished = new AtomicBoolean();
-    private final FutureTask<Void> task;
-    private volatile ConnectionLease lease;
-
-    private Exchange(ClientRequest request) {
-      task = new FutureTask<>(() -> run(request), null);
-    }
-
-    @Override
-    public boolean cancel(boolean mayInterruptIfRunning) {
-      return abort() ? publishCancellation(mayInterruptIfRunning) : isCancelled();
-    }
-
-    private boolean abort() {
-      if (isDone() || !finished.compareAndSet(false, true)) {
-        return false;
-      }
-      task.cancel(true);
-      ConnectionLease active = lease;
-      if (active != null) {
-        active.close();
-      }
-      remove(this);
-      return true;
-    }
-
-    private boolean publishCancellation(boolean mayInterruptIfRunning) {
-      return super.cancel(mayInterruptIfRunning);
-    }
-
-    private void run(ClientRequest request) {
-      try {
-        lease = pool.acquire(Route.of(request.uri()));
-        if (finished.get()) {
-          lease.close();
-          return;
-        }
-
-        Connection connection = lease.connection();
-        connection.connect(settings);
-        RequestWriter.write(request, new WriteTimeoutStream(connection, scheduler, settings.writeTimeoutMillis()));
-        HTTPResponse response = ResponseParser.read(request, connection.input(), lease, settings.maxBufferedBodyBytes());
-        if (finished.compareAndSet(false, true)) {
-          remove(this);
-          if (super.complete(response)) {
-            return;
-          }
-        }
-        response.close();
-      } catch (Throwable failure) {
-        if (lease != null) {
-          lease.close();
-        }
-        if (finished.compareAndSet(false, true)) {
-          remove(this);
-          if (failure instanceof RejectedExecutionException) {
-            failure = new IOException("HTTP client is closed", failure);
-          }
-          super.completeExceptionally(failure);
-        }
-      }
-    }
+  private static HTTPResponse response(URI uri, ResponseParser.Result parsed) {
+    return new HTTPResponse(uri, parsed.statusCode(), parsed.headers(), parsed.body());
   }
 }

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage1;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -26,6 +26,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 import io.fusionauth.http.HTTPMethod;
 import io.fusionauth.http.HTTPValues.Connections;
@@ -34,12 +35,15 @@ import io.fusionauth.http.HTTPValues.Protocols;
 import io.fusionauth.http.HTTPValues.TransferEncodings;
 import io.fusionauth.http.util.HTTPTools;
 
-final class ResponseParser {
+public final class ResponseParser {
   static final int MaxHeaderBytes = 64 * 1024;
   private static final int MaxLineBytes = 8 * 1024;
   private static final int MaxInformationalResponses = 16;
 
-  static HTTPResponse read(ClientRequest request, InputStream input, ConnectionLease lease, int maxBodyBytes) throws IOException {
+  private ResponseParser() {
+  }
+
+  public static Result read(HTTPMethod method, InputStream input, Consumer<Boolean> release, int maxBodyBytes) throws IOException {
     for (int informational = 0; ; informational++) {
       String statusLine = readLine(input);
       int status = statusCode(statusLine);
@@ -65,28 +69,31 @@ final class ResponseParser {
       boolean http11 = statusLine.startsWith(Protocols.HTTTP1_1);
       boolean reusable = http11 && !connectionClose(headers.get(Headers.Connection));
       ResponseBody body;
-      if (request.method().is(HTTPMethod.HEAD) || status == 204 || status == 304) {
-        body = new ResponseBody(InputStream.nullInputStream(), lease, 0, maxBodyBytes, reusable);
-        lease.finish(reusable);
+      if (method.is(HTTPMethod.HEAD) || status == 204 || status == 304) {
+        body = new ResponseBody(InputStream.nullInputStream(), release, 0, maxBodyBytes, reusable);
+        release.accept(reusable);
       } else if (encodings != null) {
         if (!http11 ||
             encodings.size() != 1 || !TransferEncodings.Chunked.equalsIgnoreCase(encodings.getFirst())) {
           throw new ProtocolException("Unsupported HTTP transfer encoding");
         }
-        body = new ResponseBody(new ResponseBody.Chunked(input), lease, -1, maxBodyBytes, reusable);
+        body = new ResponseBody(new ResponseBody.Chunked(input), release, -1, maxBodyBytes, reusable);
       } else if (lengths != null) {
         long length = contentLength(lengths);
-        body = new ResponseBody(ResponseBody.fixedLength(input, length), lease, length, maxBodyBytes, reusable);
+        body = new ResponseBody(ResponseBody.fixedLength(input, length), release, length, maxBodyBytes, reusable);
         if (length == 0) {
-          lease.finish(reusable);
+          release.accept(reusable);
         }
       } else {
-        body = new ResponseBody(input, lease, -1, maxBodyBytes, false);
+        body = new ResponseBody(input, release, -1, maxBodyBytes, false);
       }
 
       headers.replaceAll((name, values) -> List.copyOf(values));
-      return new HTTPResponse(request.uri(), status, Collections.unmodifiableMap(headers), body);
+      return new Result(status, Collections.unmodifiableMap(headers), body);
     }
+  }
+
+  public record Result(int statusCode, Map<String, List<String>> headers, ResponseBody body) {
   }
 
   private static boolean connectionClose(List<String> values) {

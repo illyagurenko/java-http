@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage1;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -25,12 +25,15 @@ import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.HTTPValues.Protocols;
 import io.fusionauth.http.util.HTTPTools;
 
-final class RequestWriter {
-  static boolean isFieldName(String value) {
+public final class RequestWriter {
+  private RequestWriter() {
+  }
+
+  public static boolean isFieldName(String value) {
     return !value.isEmpty() && value.chars().allMatch(RequestWriter::isTokenCharacter);
   }
 
-  static boolean isFieldValue(String value) {
+  public static boolean isFieldValue(String value) {
     return value.chars().allMatch(ch -> ch <= 255 && ch != '\n' && HTTPTools.isValueCharacter((byte) ch));
   }
 
@@ -39,7 +42,7 @@ final class RequestWriter {
     return ch == '`' || ch <= 127 && HTTPTools.isTokenCharacter((byte) ch);
   }
 
-  static void write(ClientRequest request, OutputStream output) throws IOException {
+  public static void write(ClientRequest request, OutputStream output) throws IOException {
     URI uri = request.uri();
     String path = uri.getRawPath();
     StringBuilder head = new StringBuilder()

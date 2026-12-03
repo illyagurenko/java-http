@@ -18,6 +18,8 @@ package io.fusionauth.http.client;
 import java.time.Duration;
 import java.util.Objects;
 
+import io.fusionauth.http.client.internal.stage2.ClientSettings;
+
 /**
  * Builder for HTTP client settings. A client takes a snapshot at construction.
  */
@@ -137,9 +139,9 @@ public final class HTTPClientConfiguration {
     return this;
   }
 
-  Settings snapshot() {
-    return new Settings(connectTimeoutMillis, readTimeoutMillis, writeTimeoutMillis, poolAcquireTimeoutMillis,
-                        idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost);
+  ClientSettings snapshot() {
+    return new ClientSettings(connectTimeoutMillis, readTimeoutMillis, writeTimeoutMillis, poolAcquireTimeoutMillis,
+                            idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost);
   }
 
   private static int connectionLimit(int max) {
@@ -156,9 +158,5 @@ public final class HTTPClientConfiguration {
     }
     long millis = timeout.toMillis();
     return (int) (timeout.getNano() % 1_000_000 == 0 ? millis : millis + 1);
-  }
-
-  record Settings(int connectTimeoutMillis, int readTimeoutMillis, int writeTimeoutMillis, int poolAcquireTimeoutMillis,
-                  int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost) {
   }
 }

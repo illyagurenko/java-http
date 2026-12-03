@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package io.fusionauth.http.client;
+package io.fusionauth.http.client.internal.stage2;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,7 +35,7 @@ final class Connection implements AutoCloseable {
     transport.close();
   }
 
-  void connect(HTTPClientConfiguration.Settings settings) throws IOException {
+  void connect(ClientSettings settings) throws IOException {
     if (input == null) {
       transport.connect(route, settings);
       output = transport.output();

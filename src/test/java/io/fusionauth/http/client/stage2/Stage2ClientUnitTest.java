@@ -169,7 +169,7 @@ public class Stage2ClientUnitTest {
   }
 
   private static Class<?> internal(String name) throws ClassNotFoundException {
-    return Class.forName("io.fusionauth.http.client." + name);
+    return Class.forName("io.fusionauth.http.client.internal.stage2." + name);
   }
 
   private static Object invoke(Object target, String name, Class<?>[] types, Object... args) throws Exception {

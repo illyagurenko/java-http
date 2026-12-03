@@ -27,6 +27,8 @@ import java.util.concurrent.CompletableFuture;
 
 import io.fusionauth.http.HTTPMethod;
 import io.fusionauth.http.HTTPValues.Headers;
+import io.fusionauth.http.client.internal.stage1.ClientRequest;
+import io.fusionauth.http.client.internal.stage1.RequestWriter;
 
 /**
  * Mutable builder for repeated, sequential execution. Each execution uses a snapshot of the request.
