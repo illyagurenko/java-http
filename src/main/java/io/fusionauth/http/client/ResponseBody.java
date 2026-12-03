@@ -32,26 +32,33 @@ import io.fusionauth.http.util.HTTPTools;
 
 final class ResponseBody {
   private final AtomicBoolean claimed = new AtomicBoolean();
-  private final Connection connection;
   private final InputStream input;
+  private final ConnectionLease lease;
   private final long length;
   private final int maxBytes;
+  private final boolean reusable;
 
-  ResponseBody(InputStream input, Connection connection, long length, int maxBytes) {
+  ResponseBody(InputStream input, ConnectionLease lease, long length, int maxBytes, boolean reusable) {
     this.input = input;
-    this.connection = connection;
+    this.lease = lease;
     this.length = length;
     this.maxBytes = maxBytes;
+    this.reusable = reusable;
   }
 
   static InputStream fixedLength(InputStream input, long length) {
     InputStream completeInput = new FilterInputStream(input) {
+      private long remaining = length;
+
       @Override
       public int read(byte[] bytes, int offset, int count) throws IOException {
-        int read = super.read(bytes, offset, count);
+        // The socket's buffer lives across leases. Keep the shared fixed-length reader from pushing
+        // bytes back into a wrapper that would be discarded at the end of this response.
+        int read = super.read(bytes, offset, (int) Math.min(count, remaining));
         if (read == -1) {
           throw new EOFException("Incomplete fixed-length HTTP body");
         }
+        remaining -= read;
         return read;
       }
     };
@@ -60,7 +67,7 @@ final class ResponseBody {
 
   void close() {
     claimed.set(true);
-    connection.close();
+    lease.close();
   }
 
   String readString(Supplier<Charset> charset) throws IOException {
@@ -68,6 +75,7 @@ final class ResponseBody {
       throw new IOException("HTTP response body has already been consumed or closed");
     }
 
+    boolean complete = false;
     try {
       if (length > maxBytes) {
         throw new IOException("HTTP response exceeds the body buffer limit");
@@ -81,11 +89,13 @@ final class ResponseBody {
         }
         content.write(buffer, 0, read);
       }
-      return content.size() == 0 ? "" : content.toString(charset.get());
+      String decoded = content.size() == 0 ? "" : content.toString(charset.get());
+      complete = true;
+      return decoded;
     } catch (IllegalArgumentException e) {
       throw new IOException("Invalid response charset", e);
     } finally {
-      connection.close();
+      lease.finish(complete && reusable);
     }
   }
 

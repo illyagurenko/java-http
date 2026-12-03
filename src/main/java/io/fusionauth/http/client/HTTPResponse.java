@@ -27,7 +27,7 @@ import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.util.HTTPTools;
 
 /**
- * Final HTTP response. Reading the body as a string closes it. Close the response if you
+ * Final HTTP response. Reading the body as a string releases its connection. Close the response if you
  * only need its status or headers. Status and headers remain available after closing.
  */
 public final class HTTPResponse implements AutoCloseable {
@@ -44,7 +44,7 @@ public final class HTTPResponse implements AutoCloseable {
   }
 
   /**
-   * Reads the body once, within the configured byte limit, and closes the connection.
+   * Reads the body once, within the configured byte limit, and releases the connection.
    * The charset comes from Content-Type and defaults to UTF-8.
    *
    * @return the decoded body, or an empty string for a response without a body
@@ -54,7 +54,7 @@ public final class HTTPResponse implements AutoCloseable {
     return body.readString(this::charset);
   }
 
-  /** Releases the underlying connection. Closing an already closed response has no effect. */
+  /** Discards an unfinished body and its connection. Repeated closes have no effect. */
   @Override
   public void close() {
     body.close();

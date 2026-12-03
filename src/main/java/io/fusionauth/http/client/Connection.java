@@ -15,44 +15,43 @@
  */
 package io.fusionauth.http.client;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.Socket;
-import java.net.URI;
 
 final class Connection implements AutoCloseable {
-  private final HTTPClient owner;
-  private final Socket socket = new Socket(Proxy.NO_PROXY);
+  private final Route route;
+  private final Transport transport;
+  private InputStream input;
+  private OutputStream output;
 
-  Connection(HTTPClient owner) {
-    this.owner = owner;
+  Connection(Route route, Transport transport) {
+    this.route = route;
+    this.transport = transport;
   }
 
   @Override
   public void close() {
-    try {
-      socket.close();
-    } catch (IOException ignored) {
-      // The socket cannot be used again.
-    } finally {
-      owner.release(this);
+    transport.close();
+  }
+
+  void connect(HTTPClientConfiguration.Settings settings) throws IOException {
+    if (input == null) {
+      transport.connect(route, settings);
+      output = transport.output();
+      input = transport.input();
     }
   }
 
-  void connect(URI uri, HTTPClientConfiguration.Settings settings) throws IOException {
-    socket.connect(new InetSocketAddress(uri.getHost(), ClientRequest.port(uri)), settings.connectTimeoutMillis());
-    socket.setSoTimeout(settings.readTimeoutMillis());
+  InputStream input() {
+    return input;
   }
 
-  InputStream input() throws IOException {
-    return new BufferedInputStream(socket.getInputStream());
+  OutputStream output() {
+    return output;
   }
 
-  OutputStream output() throws IOException {
-    return socket.getOutputStream();
+  Route route() {
+    return route;
   }
 }

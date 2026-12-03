@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 import io.fusionauth.http.HTTPMethod;
 import io.fusionauth.http.HTTPValues.Headers;
@@ -92,7 +93,17 @@ public final class HTTPRequestBuilder {
    * @throws IOException if execution fails or the client is closed
    */
   public HTTPResponse execute() throws IOException {
-    return client.execute(new ClientRequest(method, uri, List.copyOf(headers), body));
+    return client.execute(snapshot());
+  }
+
+  /**
+   * Schedules a snapshot of the request on a virtual thread. The caller must read or close any delivered response.
+   * Cancelling the returned future before completion abandons the request and its connection.
+   *
+   * @return a future completed after final headers are received or completed exceptionally if execution fails
+   */
+  public CompletableFuture<HTTPResponse> executeAsync() {
+    return client.executeAsync(snapshot());
   }
 
   /**
@@ -113,5 +124,9 @@ public final class HTTPRequestBuilder {
     }
     headers.add(Map.entry(name, value));
     return this;
+  }
+
+  private ClientRequest snapshot() {
+    return new ClientRequest(method, uri, List.copyOf(headers), body);
   }
 }

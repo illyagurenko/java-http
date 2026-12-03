@@ -21,7 +21,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 import io.fusionauth.http.HTTPMethod;
-import io.fusionauth.http.HTTPValues.Connections;
 import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.HTTPValues.Protocols;
 import io.fusionauth.http.util.HTTPTools;
@@ -52,7 +51,6 @@ final class RequestWriter {
     head.append(' ').append(Protocols.HTTTP1_1).append("\r\n");
     String host = ClientRequest.port(uri) == 80 ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
     appendHeader(head, Headers.Host, host);
-    appendHeader(head, Headers.Connection, Connections.Close);
 
     byte[] body = request.body();
     if (body != null || request.method().is(HTTPMethod.POST) || request.method().is(HTTPMethod.PUT) || request.method().is(HTTPMethod.PATCH)) {
