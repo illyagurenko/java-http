@@ -1,0 +1,15 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration name="Java HTTP TestNG" type="TestNG" default="false">
+    <module name="java-http" />
+    <shortenClasspath name="ARGS_FILE" />
+    <option name="PACKAGE_NAME" value="io.fusionauth.http" />
+    <option name="TEST_OBJECT" value="PACKAGE" />
+    <option name="VM_PARAMETERS" value="-ea --add-exports=java.base/sun.security.x509=io.fusionauth.http --add-exports=java.base/sun.security.util=io.fusionauth.http --add-reads=io.fusionauth.http=java.net.http" />
+    <listeners>
+      <listener class="io.fusionauth.http.BaseTest$TestListener" />
+    </listeners>
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>
