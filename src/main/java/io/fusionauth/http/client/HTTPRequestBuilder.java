@@ -57,9 +57,11 @@ public final class HTTPRequestBuilder {
     if (!Methods.contains(Objects.requireNonNull(method, "method"))) {
       throw new IllegalArgumentException("Unsupported HTTP method");
     }
-    if (!"http".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getRawUserInfo() != null ||
+    String scheme = uri.getScheme();
+    if ((!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) ||
+        uri.getHost() == null || uri.getRawUserInfo() != null ||
         uri.getPort() == 0 || uri.getPort() > 65_535 || uri.getRawAuthority().endsWith(":")) {
-      throw new IllegalArgumentException("Expected an absolute HTTP URL with a host and an optional valid port");
+      throw new IllegalArgumentException("Expected an absolute HTTP or HTTPS URL with a host and an optional valid port");
     }
     this.client = client;
     this.method = method;

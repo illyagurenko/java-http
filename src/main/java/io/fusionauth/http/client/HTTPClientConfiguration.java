@@ -16,9 +16,12 @@
 package io.fusionauth.http.client;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
+import javax.net.ssl.SSLContext;
 
 import io.fusionauth.http.client.internal.stage2.ClientSettings;
+import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
 
 /**
  * Builder for HTTP client settings. A client takes a snapshot at construction.
@@ -31,11 +34,15 @@ public final class HTTPClientConfiguration {
   private int maxConnectionsPerHost = 8;
   private int poolAcquireTimeoutMillis = 30_000;
   private int readTimeoutMillis = 30_000;
+  private SSLContext sslContext;
+  private int tlsHandshakeTimeoutMillis = 10_000;
+  private List<String> tlsProtocols = List.of("TLSv1.3", "TLSv1.2");
   private int writeTimeoutMillis = 30_000;
 
   /**
    * Creates the default configuration with a 10-second connect timeout, a 30-second read, write and pool wait,
    * a 15-second idle timeout, 64 total connections, 8 per origin and an 8 MiB body limit.
+   * HTTPS uses the JVM default context, TLS 1.3 and 1.2, and a 10-second TLS handshake timeout.
    */
   public HTTPClientConfiguration() {
   }
@@ -139,9 +146,51 @@ public final class HTTPClientConfiguration {
     return this;
   }
 
+  /**
+   * Supplies an initialized context for HTTPS trust and optional client credentials.
+   * The client configures HTTPS hostname verification for each connection.
+   *
+   * @param context the SSL context
+   * @return this configuration
+   * @throws NullPointerException if context is null
+   */
+  public HTTPClientConfiguration withSSLContext(SSLContext context) {
+    sslContext = Objects.requireNonNull(context, "context");
+    return this;
+  }
+
+  /**
+   * Sets the deadline for the initial TLS handshake, starting after TCP connect.
+   *
+   * @param timeout a positive duration representable in milliseconds
+   * @return this configuration
+   * @throws IllegalArgumentException if the timeout is out of range
+   * @throws NullPointerException if timeout is null
+   */
+  public HTTPClientConfiguration withTlsHandshakeTimeout(Duration timeout) {
+    tlsHandshakeTimeoutMillis = timeoutMillis(timeout);
+    return this;
+  }
+
+  /**
+   * Sets the TLS versions offered for HTTPS. TLS 1.0 and 1.1 require an explicit selection
+   * and remain subject to the installed provider and JVM security policy.
+   * Connecting with a version unavailable from the context provider fails with an SSL exception.
+   *
+   * @param protocols one or more distinct JSSE names from TLSv1, TLSv1.1, TLSv1.2 and TLSv1.3
+   * @return this configuration
+   * @throws IllegalArgumentException if the list is empty or contains an invalid or repeated name
+   * @throws NullPointerException if the array or an element is null
+   */
+  public HTTPClientConfiguration withTlsProtocols(String... protocols) {
+    tlsProtocols = SSLEngineFactory.validateProtocols(protocols);
+    return this;
+  }
+
   ClientSettings snapshot() {
     return new ClientSettings(connectTimeoutMillis, readTimeoutMillis, writeTimeoutMillis, poolAcquireTimeoutMillis,
-                            idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost);
+                              idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost,
+                              new SSLEngineFactory(sslContext, tlsProtocols), tlsHandshakeTimeoutMillis);
   }
 
   private static int connectionLimit(int max) {

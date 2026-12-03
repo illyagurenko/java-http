@@ -52,7 +52,7 @@ public final class RequestWriter {
     }
 
     head.append(' ').append(Protocols.HTTTP1_1).append("\r\n");
-    String host = ClientRequest.port(uri) == 80 ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
+    String host = ClientRequest.port(uri) == ClientRequest.defaultPort(uri) ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
     appendHeader(head, Headers.Host, host);
 
     byte[] body = request.body();

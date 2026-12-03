@@ -20,7 +20,7 @@ import java.util.Locale;
 
 import io.fusionauth.http.client.internal.stage1.ClientRequest;
 
-record Route(String scheme, String host, int port) {
+public record Route(String scheme, String host, int port) {
   static Route of(URI uri) {
     String host = uri.getHost();
     int scope = host.indexOf('%');

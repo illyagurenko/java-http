@@ -15,7 +15,10 @@
  */
 package io.fusionauth.http.client.internal.stage2;
 
+import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
+
 /** Snapshot of client configuration used during request execution. */
 public record ClientSettings(int connectTimeoutMillis, int readTimeoutMillis, int writeTimeoutMillis, int poolAcquireTimeoutMillis,
-                             int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost) {
+                             int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost,
+                             SSLEngineFactory sslEngineFactory, int tlsHandshakeTimeoutMillis) {
 }

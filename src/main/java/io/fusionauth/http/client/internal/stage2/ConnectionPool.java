@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -32,10 +33,14 @@ final class ConnectionPool implements AutoCloseable {
   private final Condition changed = lock.newCondition();
   private final LongSupplier nanoTime;
   private final ClientSettings settings;
-  private final Supplier<Transport> transportFactory;
+  private final Function<Route, Transport> transportFactory;
   private boolean closed;
 
   ConnectionPool(ClientSettings settings, LongSupplier nanoTime, Supplier<Transport> transportFactory) {
+    this(settings, nanoTime, route -> transportFactory.get());
+  }
+
+  ConnectionPool(ClientSettings settings, LongSupplier nanoTime, Function<Route, Transport> transportFactory) {
     this.settings = settings;
     this.nanoTime = nanoTime;
     this.transportFactory = transportFactory;
@@ -83,7 +88,7 @@ final class ConnectionPool implements AutoCloseable {
             idleForOtherRoute.close();
             slots.remove(idleForOtherRoute);
           }
-          Connection connection = new Connection(route, transportFactory.get());
+          Connection connection = new Connection(route, transportFactory.apply(route));
           slots.put(connection, new Slot());
           return new ConnectionLease(this, connection);
         }

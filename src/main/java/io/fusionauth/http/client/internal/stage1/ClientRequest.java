@@ -23,6 +23,10 @@ import io.fusionauth.http.HTTPMethod;
 
 public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, byte[] body) {
   public static int port(URI uri) {
-    return uri.getPort() == -1 ? 80 : uri.getPort();
+    return uri.getPort() == -1 ? defaultPort(uri) : uri.getPort();
+  }
+
+  static int defaultPort(URI uri) {
+    return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
   }
 }

@@ -89,4 +89,9 @@ git diff --check HEAD -- src
 
 ## Уточнения для агента
 
+- При переносе лицензионного заголовка в новый Java-файл копируйте только комментарий до `*/`. В файлах клиента первой строкой после него уже идёт `package`; второй `package` приводит к ошибке javac `class, interface, enum, or record expected`.
+- Для подсчёта принятых TCP-соединений используйте `ThreadSafeCountingInstrumenter#getAcceptedConnections()`. У `CountingInstrumenter` такого метода нет.
+- В PowerShell используйте фильтр `rg -g '*Instrumenter.java' src/main/java/io/fusionauth/http/server`. Путь с `*` в позиционном аргументе передаётся в `rg` буквально и вызывает ошибку Windows 123.
+- Для временных исходников Java в Windows PowerShell используйте `[IO.File]::WriteAllText($path, $source)` с абсолютным путём. `Set-Content -Encoding utf8` в Windows PowerShell 5.1 добавляет BOM, из-за которого javac выдаёт `illegal character: '\ufeff'`.
+
 Каждый раз, когда Codex ошибается в команде сборки, пути или стиле кода, проверьте исправление и обновите `AGENTS.md` в той же задаче. Добавьте конкретный симптом и рабочую команду, путь или правило, которое предотвратит повторение. Если правило уже есть, уточните существующую запись. Для защиты можно показать эти изменения в истории `AGENTS.md`.

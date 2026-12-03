@@ -31,12 +31,14 @@ import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import io.fusionauth.http.client.HTTPResponse;
 import io.fusionauth.http.client.internal.stage1.ClientRequest;
 import io.fusionauth.http.client.internal.stage1.RequestWriter;
 import io.fusionauth.http.client.internal.stage1.ResponseParser;
+import io.fusionauth.http.client.internal.stage3.TLSConnection;
 
 /** Runs request exchanges and owns the client transport resources. */
 public final class ExchangeExecutor implements AutoCloseable {
@@ -49,11 +51,16 @@ public final class ExchangeExecutor implements AutoCloseable {
   private boolean closed;
 
   public ExchangeExecutor(ClientSettings settings, BiFunction<URI, ResponseParser.Result, HTTPResponse> responseFactory) {
-    this(settings, PlainTransport::new, responseFactory);
+    this(settings, route -> route.scheme().equals("https") ? new TLSConnection() : new PlainTransport(), responseFactory);
   }
 
   public ExchangeExecutor(ClientSettings settings, Supplier<Transport> transportFactory,
                           BiFunction<URI, ResponseParser.Result, HTTPResponse> responseFactory) {
+    this(settings, route -> transportFactory.get(), responseFactory);
+  }
+
+  private ExchangeExecutor(ClientSettings settings, Function<Route, Transport> transportFactory,
+                           BiFunction<URI, ResponseParser.Result, HTTPResponse> responseFactory) {
     this.settings = settings;
     this.responseFactory = responseFactory;
     pool = new ConnectionPool(settings, System::nanoTime, transportFactory);

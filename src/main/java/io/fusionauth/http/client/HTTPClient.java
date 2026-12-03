@@ -27,13 +27,13 @@ import io.fusionauth.http.client.internal.stage2.ExchangeExecutor;
 import io.fusionauth.http.client.internal.stage2.Transport;
 
 /**
- * Thread-safe HTTP/1.1 client. Requests use virtual threads and a shared pool of TCP connections.
+ * Thread-safe HTTP/1.1 client with HTTP and HTTPS support. Requests use virtual threads and a shared pool of TCP connections.
  * Read or close each response before releasing it. Closing the client cancels outstanding requests
  * and closes idle and active connections.
  *
  * <pre>{@code
  * try (HTTPClient client = new HTTPClient();
- *      HTTPResponse response = client.get("http://localhost:8080/users")) {
+ *      HTTPResponse response = client.get("https://localhost:8443/users")) {
  *   System.out.println(response.bodyAsString());
  * }
  * }</pre>
@@ -68,7 +68,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares a DELETE request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -78,7 +78,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Executes a GET request. The caller must read the body or close the response.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the response with its final status and headers
    * @throws IllegalArgumentException if the URL is invalid
    * @throws IOException if execution fails or the client is closed
@@ -91,7 +91,7 @@ public final class HTTPClient implements AutoCloseable {
    * Schedules a GET request on a virtual thread. Read or close the delivered response.
    * Cancelling the returned future before completion abandons the request and its connection.
    *
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return a future completed after final headers are received or completed exceptionally if execution fails
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -101,7 +101,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares a HEAD request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -111,7 +111,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares an OPTIONS request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -121,7 +121,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares a PATCH request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -131,7 +131,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares a POST request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -141,7 +141,7 @@ public final class HTTPClient implements AutoCloseable {
 
   /**
    * Prepares a PUT request.
-   * @param url an absolute HTTP URL
+   * @param url an absolute HTTP or HTTPS URL
    * @return the request builder
    * @throws IllegalArgumentException if the URL is invalid
    */
@@ -153,7 +153,7 @@ public final class HTTPClient implements AutoCloseable {
    * Prepares a request for an origin resource. A URL fragment is ignored on the wire.
    *
    * @param method GET, HEAD, POST, PUT, DELETE, PATCH or OPTIONS
-   * @param url an absolute HTTP URL without user information
+   * @param url an absolute HTTP or HTTPS URL without user information
    * @return the request builder
    * @throws IllegalArgumentException if the method or URL is unsupported
    * @throws NullPointerException if an argument is null
