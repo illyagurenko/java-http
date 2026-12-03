@@ -16,19 +16,17 @@
 package io.fusionauth.http.client.internal.stage2;
 
 import java.net.URI;
-import java.util.Locale;
 
-import io.fusionauth.http.client.internal.stage1.ClientRequest;
+import io.fusionauth.http.client.internal.stage5.Origin;
+import io.fusionauth.http.client.internal.stage5.ProxySettings;
 
-public record Route(String scheme, String host, int port) {
+public record Route(String scheme, String host, int port, ProxySettings proxy) {
   static Route of(URI uri) {
-    String host = uri.getHost();
-    int scope = host.indexOf('%');
-    if (scope == -1) {
-      host = host.toLowerCase(Locale.ROOT);
-    } else {
-      host = host.substring(0, scope).toLowerCase(Locale.ROOT) + host.substring(scope);
-    }
-    return new Route(uri.getScheme().toLowerCase(Locale.ROOT), host, ClientRequest.port(uri));
+    return of(uri, null);
+  }
+
+  static Route of(URI uri, ProxySettings proxy) {
+    Origin origin = Origin.of(uri);
+    return new Route(origin.scheme(), origin.host(), origin.port(), proxy);
   }
 }

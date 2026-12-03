@@ -55,6 +55,7 @@ public final class HTTPRequestBuilder {
   private final List<Map.Entry<String, String>> headers = new ArrayList<>();
   private final HTTPMethod method;
   private final URI uri;
+  private Authenticator authenticator;
   private RequestBody body;
   private String compression;
 
@@ -68,6 +69,17 @@ public final class HTTPRequestBuilder {
     this.client = client;
     this.method = method;
     this.uri = URI.create(uri.toASCIIString());
+  }
+
+  /**
+   * Overrides the client's authenticator for this request's origin. The override follows same-origin redirects.
+   * @param authenticator the request's authenticator
+   * @return this builder
+   * @throws NullPointerException if authenticator is null
+   */
+  public HTTPRequestBuilder authenticator(Authenticator authenticator) {
+    this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
+    return this;
   }
 
   /**
@@ -182,6 +194,6 @@ public final class HTTPRequestBuilder {
   }
 
   private ClientRequest snapshot() {
-    return new ClientRequest(method, uri, List.copyOf(headers), body, compression);
+    return new ClientRequest(method, uri, List.copyOf(headers), body, compression, authenticator);
   }
 }

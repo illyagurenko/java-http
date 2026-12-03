@@ -15,18 +15,23 @@
  */
 package io.fusionauth.http.client;
 
+import java.net.URI;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import javax.net.ssl.SSLContext;
 
 import io.fusionauth.http.client.internal.stage2.ClientSettings;
 import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
+import io.fusionauth.http.client.internal.stage5.Origin;
 
 /**
  * Builder for HTTP client settings. A client takes a snapshot at construction.
  */
 public final class HTTPClientConfiguration {
+  private final Map<Origin, Authenticator> authenticators = new HashMap<>();
   private int connectTimeoutMillis = 10_000;
   private CookieStore cookieStore;
   private boolean followRedirects = true;
@@ -36,6 +41,7 @@ public final class HTTPClientConfiguration {
   private int maxConnectionsPerHost = 8;
   private int maxRedirects = 10;
   private int poolAcquireTimeoutMillis = 30_000;
+  private ProxyConfiguration proxy;
   private int readTimeoutMillis = 30_000;
   private SSLContext sslContext;
   private int tlsHandshakeTimeoutMillis = 10_000;
@@ -48,6 +54,24 @@ public final class HTTPClientConfiguration {
    * HTTPS uses the JVM default context, TLS 1.3 and 1.2, and a 10-second TLS handshake timeout.
    */
   public HTTPClientConfiguration() {
+  }
+
+  /**
+   * Associates an authenticator with an origin's scheme, host and effective port.
+   * @param origin an HTTP or HTTPS origin URI, with an optional root path
+   * @param authenticator the authenticator for this origin
+   * @return this configuration
+   * @throws IllegalArgumentException if the URI is not an HTTP or HTTPS origin
+   * @throws NullPointerException if an argument is null
+   */
+  public HTTPClientConfiguration withAuthenticator(URI origin, Authenticator authenticator) {
+    Origin key = Origin.of(Objects.requireNonNull(origin, "origin"));
+    if ((!origin.getRawPath().isEmpty() && !origin.getRawPath().equals("/")) ||
+        origin.getRawQuery() != null || origin.getRawFragment() != null) {
+      throw new IllegalArgumentException("Expected an origin URI without a resource path, query or fragment");
+    }
+    authenticators.put(key, Objects.requireNonNull(authenticator, "authenticator"));
+    return this;
   }
 
   /**
@@ -225,11 +249,23 @@ public final class HTTPClientConfiguration {
     return this;
   }
 
+  /**
+   * Routes this client's requests through the configured proxy.
+   * @param proxy the immutable proxy configuration
+   * @return this configuration
+   * @throws NullPointerException if proxy is null
+   */
+  public HTTPClientConfiguration withProxy(ProxyConfiguration proxy) {
+    this.proxy = Objects.requireNonNull(proxy, "proxy");
+    return this;
+  }
+
   ClientSettings snapshot() {
     return new ClientSettings(connectTimeoutMillis, readTimeoutMillis, writeTimeoutMillis, poolAcquireTimeoutMillis,
                               idleConnectionTimeoutMillis, maxBufferedBodyBytes, maxConnections, maxConnectionsPerHost,
                               new SSLEngineFactory(sslContext, tlsProtocols), tlsHandshakeTimeoutMillis,
-                              followRedirects, maxRedirects, cookieStore == null ? new CookieStore() : cookieStore);
+                              followRedirects, maxRedirects, cookieStore == null ? new CookieStore() : cookieStore,
+                              Map.copyOf(authenticators), proxy == null ? null : proxy.snapshot());
   }
 
   private static int connectionLimit(int max) {

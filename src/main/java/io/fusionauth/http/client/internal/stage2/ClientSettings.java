@@ -15,12 +15,18 @@
  */
 package io.fusionauth.http.client.internal.stage2;
 
+import java.util.Map;
+
+import io.fusionauth.http.client.Authenticator;
 import io.fusionauth.http.client.CookieStore;
 import io.fusionauth.http.client.internal.stage3.SSLEngineFactory;
+import io.fusionauth.http.client.internal.stage5.Origin;
+import io.fusionauth.http.client.internal.stage5.ProxySettings;
 
 /** Snapshot of client configuration used during request execution. */
 public record ClientSettings(int connectTimeoutMillis, int readTimeoutMillis, int writeTimeoutMillis, int poolAcquireTimeoutMillis,
                              int idleConnectionTimeoutMillis, int maxBufferedBodyBytes, int maxConnections, int maxConnectionsPerHost,
                              SSLEngineFactory sslEngineFactory, int tlsHandshakeTimeoutMillis, boolean followRedirects,
-                             int maxRedirects, CookieStore cookieStore) {
+                             int maxRedirects, CookieStore cookieStore, Map<Origin, Authenticator> authenticators,
+                             ProxySettings proxy) {
 }

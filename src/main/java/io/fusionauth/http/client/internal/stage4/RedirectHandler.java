@@ -31,6 +31,8 @@ import io.fusionauth.http.HTTPValues.Headers;
 import io.fusionauth.http.client.CookieStore;
 import io.fusionauth.http.client.HTTPResponse;
 import io.fusionauth.http.client.internal.stage1.ClientRequest;
+import io.fusionauth.http.client.internal.stage5.Origin;
+import io.fusionauth.http.client.internal.stage5.ProxyHandler;
 
 public final class RedirectHandler {
   private final int limit;
@@ -61,13 +63,13 @@ public final class RedirectHandler {
       return null;
     }
     HTTPMethod method = dropBody && !current.method().is(HTTPMethod.HEAD) ? HTTPMethod.GET : current.method();
-    boolean sameOrigin = sameOrigin(current.uri(), destination);
+    boolean sameOrigin = Origin.of(current.uri()).equals(Origin.of(destination));
     var headers = current.headers().stream()
         .filter(field -> sameOrigin || !sensitive(field.getKey()))
         .filter(field -> !dropBody || !field.getKey().toLowerCase(Locale.ROOT).startsWith("content-"))
         .toList();
     ClientRequest next = new ClientRequest(method, destination, headers, dropBody ? null : current.body(),
-        dropBody ? null : current.compression());
+        dropBody ? null : current.compression(), sameOrigin ? current.authenticator() : null);
     if (redirects >= limit) {
       throw new ProtocolException("HTTP redirect limit exceeded");
     }
@@ -89,7 +91,7 @@ public final class RedirectHandler {
         headers.add(Map.entry(Headers.Cookie, cookies));
       }
     }
-    return new ClientRequest(request.method(), request.uri(), headers, request.body(), request.compression());
+    return request.withHeaders(headers);
   }
 
   private static boolean hasHeader(List<Map.Entry<String, String>> headers, String name) {
@@ -110,13 +112,8 @@ public final class RedirectHandler {
     }
   }
 
-  private static boolean sameOrigin(URI from, URI to) {
-    return from.getScheme().equalsIgnoreCase(to.getScheme()) && from.getHost().equalsIgnoreCase(to.getHost()) &&
-        ClientRequest.port(from) == ClientRequest.port(to);
-  }
-
   private static boolean sensitive(String field) {
-    return field.equalsIgnoreCase("Authorization") || field.equalsIgnoreCase("Proxy-Authorization") ||
+    return field.equalsIgnoreCase(ProxyHandler.Authorization) || field.equalsIgnoreCase(ProxyHandler.ProxyAuthorization) ||
         field.equalsIgnoreCase(Headers.Cookie);
   }
 

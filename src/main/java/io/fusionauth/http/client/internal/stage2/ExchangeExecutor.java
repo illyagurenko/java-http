@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.URI;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -41,6 +42,9 @@ import io.fusionauth.http.client.internal.stage1.ResponseParser;
 import io.fusionauth.http.client.internal.stage3.TLSConnection;
 import io.fusionauth.http.client.internal.stage4.RedirectHandler;
 import io.fusionauth.http.client.internal.stage4.RequestBody;
+import io.fusionauth.http.client.internal.stage5.AuthExchange;
+import io.fusionauth.http.client.internal.stage5.Origin;
+import io.fusionauth.http.client.internal.stage5.ProxyHandler;
 
 /** Runs request exchanges and owns the client transport resources. */
 public final class ExchangeExecutor implements AutoCloseable {
@@ -179,24 +183,14 @@ public final class ExchangeExecutor implements AutoCloseable {
       try {
         RedirectHandler redirects = settings.followRedirects() ? new RedirectHandler(request, settings.maxRedirects()) : null;
         while (!finished.get()) {
-          lease = pool.acquire(Route.of(request.uri()));
-          if (finished.get()) {
-            lease.close();
+          Hop hop = exchange(request, Route.of(request.uri(), settings.proxy()));
+          if (hop == null) {
             return;
           }
-          Connection connection = lease.connection();
-          connection.connect(settings);
-          try {
-            var outgoing = RedirectHandler.decorate(request, settings.cookieStore());
-            RequestWriter.write(outgoing, new WriteTimeoutStream(connection, scheduler, settings.writeTimeoutMillis()));
-          } finally {
-            closeSource();
-          }
-          var parsed = ResponseParser.read(request.method(), connection.input(), lease::finish, settings.maxBufferedBodyBytes());
-          HTTPResponse response = responseFactory.apply(request.uri(), parsed);
+          HTTPResponse response = hop.response();
           boolean delivered = false;
           try {
-            ClientRequest next = redirects == null ? null : redirects.next(request, response);
+            ClientRequest next = redirects == null || hop.proxyResponse() ? null : redirects.next(request, response);
             if (next != null) {
               request = next;
               continue;
@@ -227,10 +221,81 @@ public final class ExchangeExecutor implements AutoCloseable {
       }
     }
 
+    private Hop exchange(ClientRequest request, Route route) throws IOException, InterruptedException {
+      boolean forward = ProxyHandler.forwardsHttp(route);
+      String originTarget = RequestWriter.originTarget(request.uri());
+      String target = forward ? ProxyHandler.absoluteTarget(request.uri(), originTarget) : originTarget;
+      var configured = request.authenticator() == null ? settings.authenticators().get(Origin.of(request.uri())) :
+          request.authenticator();
+      var origin = new AuthExchange(AuthExchange.hasHeader(request, ProxyHandler.Authorization) ? null : configured,
+                                    AuthExchange.context(request, target, false));
+      var proxy = new AuthExchange(forward && !AuthExchange.hasHeader(request, ProxyHandler.ProxyAuthorization) ?
+          route.proxy().authenticator() : null, AuthExchange.context(request, target, true));
+      origin.start();
+      proxy.start();
+      boolean repeatable = request.body() == null || request.body().repeatable();
+      while (!finished.get()) {
+        lease = pool.acquire(route);
+        if (finished.get()) {
+          lease.close();
+          return null;
+        }
+
+        ClientRequest outgoing = RedirectHandler.decorate(request, settings.cookieStore());
+        if (proxy.header() != null || !forward && AuthExchange.hasHeader(outgoing, ProxyHandler.ProxyAuthorization)) {
+          outgoing = AuthExchange.withHeader(outgoing, ProxyHandler.ProxyAuthorization, forward ? proxy.header() : null);
+        }
+        if (origin.header() != null) {
+          outgoing = AuthExchange.withHeader(outgoing, ProxyHandler.Authorization, origin.header());
+        }
+        var parsed = send(outgoing, target, forward);
+        HTTPResponse response = responseFactory.apply(request.uri(), parsed);
+        boolean keepResponse = false;
+        try {
+          if (forward && parsed.proxyResponse() &&
+              proxy.retry(response.headers().getOrDefault(ProxyHandler.ProxyAuthenticate, List.of()), repeatable)) {
+            continue;
+          }
+          if (!parsed.proxyResponse() && response.statusCode() == ProxyHandler.OriginChallenge &&
+              origin.retry(response.headers().getOrDefault(ProxyHandler.WWWAuthenticate, List.of()), repeatable)) {
+            continue;
+          }
+          keepResponse = true;
+          return new Hop(response, parsed.proxyResponse());
+        } finally {
+          if (!keepResponse) {
+            response.close();
+          }
+        }
+      }
+      return null;
+    }
+
+    private ResponseParser.Result send(ClientRequest request, String target, boolean forward) throws IOException {
+      Connection connection = lease.connection();
+      try {
+        connection.connect(settings);
+      } catch (ProxyHandler.TunnelRejected rejection) {
+        closeSource();
+        return rejection.response(lease::finish, settings.maxBufferedBodyBytes());
+      }
+      try {
+        RequestWriter.write(request, target, new WriteTimeoutStream(connection, scheduler, settings.writeTimeoutMillis()));
+      } finally {
+        closeSource();
+      }
+      var head = ResponseParser.readHead(connection.input());
+      return ResponseParser.readBody(request.method(), head, connection.input(), lease::finish,
+                                     settings.maxBufferedBodyBytes(), forward && head.statusCode() == ProxyHandler.ProxyChallenge);
+    }
+
     private void closeSource() {
       if (source != null) {
         source.close();
       }
     }
+  }
+
+  private record Hop(HTTPResponse response, boolean proxyResponse) {
   }
 }

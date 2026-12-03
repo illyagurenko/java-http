@@ -19,9 +19,10 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
+
+import io.fusionauth.http.client.internal.stage5.ProxyHandler;
 
 final class PlainTransport implements Transport {
   private final Socket socket = new Socket(Proxy.NO_PROXY);
@@ -37,8 +38,7 @@ final class PlainTransport implements Transport {
 
   @Override
   public void connect(Route route, ClientSettings settings) throws IOException {
-    socket.connect(new InetSocketAddress(route.host(), route.port()), settings.connectTimeoutMillis());
-    socket.setSoTimeout(settings.readTimeoutMillis());
+    ProxyHandler.connectPlain(socket, route, settings);
   }
 
   @Override

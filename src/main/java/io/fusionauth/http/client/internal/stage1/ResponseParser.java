@@ -45,6 +45,10 @@ public final class ResponseParser {
   }
 
   public static Result read(HTTPMethod method, InputStream input, Consumer<Boolean> release, int maxBodyBytes) throws IOException {
+    return readBody(method, readHead(input), input, release, maxBodyBytes, false);
+  }
+
+  public static Head readHead(InputStream input) throws IOException {
     for (int informational = 0; ; informational++) {
       String statusLine = readLine(input);
       int status = statusCode(statusLine);
@@ -61,41 +65,48 @@ public final class ResponseParser {
         continue;
       }
 
-      List<String> encodings = headers.get(Headers.TransferEncoding);
-      List<String> lengths = headers.get(Headers.ContentLength);
-      if (encodings != null && lengths != null) {
-        throw new ProtocolException("Response has both Transfer-Encoding and Content-Length");
-      }
-
-      boolean http11 = statusLine.startsWith(Protocols.HTTTP1_1);
-      boolean reusable = http11 && !connectionClose(headers.get(Headers.Connection));
-      List<String> codings = headers.getOrDefault(Headers.ContentEncoding, List.of());
-      ResponseBody body;
-      if (method.is(HTTPMethod.HEAD) || status == 204 || status == 304) {
-        body = new ResponseBody(InputStream.nullInputStream(), release, 0, maxBodyBytes, reusable);
-        release.accept(reusable);
-      } else if (encodings != null) {
-        if (!http11 ||
-            encodings.size() != 1 || !TransferEncodings.Chunked.equalsIgnoreCase(encodings.getFirst())) {
-          throw new ProtocolException("Unsupported HTTP transfer encoding");
-        }
-        body = new ResponseBody(ChunkedResponse.decode(input), release, -1, maxBodyBytes, reusable, codings);
-      } else if (lengths != null) {
-        long length = contentLength(lengths);
-        body = new ResponseBody(ResponseBody.fixedLength(input, length), release, length, maxBodyBytes, reusable, codings);
-        if (length == 0 && codings.isEmpty()) {
-          release.accept(reusable);
-        }
-      } else {
-        body = new ResponseBody(input, release, -1, maxBodyBytes, false, codings);
-      }
-
       headers.replaceAll((name, values) -> List.copyOf(values));
-      return new Result(status, Collections.unmodifiableMap(headers), body);
+      return new Head(status, Collections.unmodifiableMap(headers), statusLine.startsWith(Protocols.HTTTP1_1));
     }
   }
 
-  public record Result(int statusCode, Map<String, List<String>> headers, ResponseBody body) {
+  public static Result readBody(HTTPMethod method, Head head, InputStream input, Consumer<Boolean> release,
+                                int maxBodyBytes, boolean proxyResponse) throws IOException {
+    int status = head.statusCode();
+    Map<String, List<String>> headers = head.headers();
+    List<String> encodings = headers.get(Headers.TransferEncoding);
+    List<String> lengths = headers.get(Headers.ContentLength);
+    if (encodings != null && lengths != null) {
+      throw new ProtocolException("Response has both Transfer-Encoding and Content-Length");
+    }
+
+    boolean reusable = !proxyResponse && head.http11() && !connectionClose(headers.get(Headers.Connection));
+    List<String> codings = headers.getOrDefault(Headers.ContentEncoding, List.of());
+    ResponseBody body;
+    if (method.is(HTTPMethod.HEAD) || status == 204 || status == 304) {
+      body = new ResponseBody(InputStream.nullInputStream(), release, 0, maxBodyBytes, reusable);
+      release.accept(reusable);
+    } else if (encodings != null) {
+      if (!head.http11() || encodings.size() != 1 || !TransferEncodings.Chunked.equalsIgnoreCase(encodings.getFirst())) {
+        throw new ProtocolException("Unsupported HTTP transfer encoding");
+      }
+      body = new ResponseBody(ChunkedResponse.decode(input), release, -1, maxBodyBytes, reusable, codings);
+    } else if (lengths != null) {
+      long length = contentLength(lengths);
+      body = new ResponseBody(ResponseBody.fixedLength(input, length), release, length, maxBodyBytes, reusable, codings);
+      if (length == 0 && codings.isEmpty()) {
+        release.accept(reusable);
+      }
+    } else {
+      body = new ResponseBody(input, release, -1, maxBodyBytes, false, codings);
+    }
+    return new Result(status, headers, body, proxyResponse);
+  }
+
+  public record Head(int statusCode, Map<String, List<String>> headers, boolean http11) {
+  }
+
+  public record Result(int statusCode, Map<String, List<String>> headers, ResponseBody body, boolean proxyResponse) {
   }
 
   private static boolean connectionClose(List<String> values) {

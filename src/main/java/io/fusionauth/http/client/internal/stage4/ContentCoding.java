@@ -124,15 +124,19 @@ public final class ContentCoding {
         }
       }
     };
-    if (encoding == null) {
-      body.writeTo(sink, length);
-    } else {
-      try (OutputStream codec = encoding.equals(ContentEncodings.Gzip) ? new GZIPOutputStream(sink) :
-          new DeflaterOutputStream(sink)) {
-        body.writeTo(codec, length);
-      }
-    }
+    writeEntity(body, length, encoding, sink);
     chunks.close();
+  }
+
+  public static void writeEntity(RequestBody body, long length, String encoding, OutputStream output) throws IOException {
+    if (encoding == null) {
+      body.writeTo(output, length);
+      return;
+    }
+    try (OutputStream codec = encoding.equals(ContentEncodings.Gzip) ? new GZIPOutputStream(nonClosing(output)) :
+        new DeflaterOutputStream(nonClosing(output))) {
+      body.writeTo(codec, length);
+    }
   }
 
   private static OutputStream nonClosing(OutputStream output) {

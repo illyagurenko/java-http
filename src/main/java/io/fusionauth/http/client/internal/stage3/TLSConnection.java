@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.CancelledKeyException;
@@ -43,6 +43,7 @@ import javax.net.ssl.SSLException;
 import io.fusionauth.http.client.internal.stage2.ClientSettings;
 import io.fusionauth.http.client.internal.stage2.Route;
 import io.fusionauth.http.client.internal.stage2.Transport;
+import io.fusionauth.http.client.internal.stage5.ProxyHandler;
 
 /** Adapts the client transport streams to a TLS engine and a nonblocking TCP channel. */
 public final class TLSConnection implements Transport {
@@ -132,9 +133,7 @@ public final class TLSConnection implements Transport {
     try {
       ensureOpen();
       this.settings = settings;
-      channel = SocketChannel.open();
-      ensureOpen();
-      channel.socket().connect(new InetSocketAddress(route.host(), route.port()), settings.connectTimeoutMillis());
+      ProxyHandler.connectTls(route, settings, this::openSocket);
       long deadline = deadline(settings.tlsHandshakeTimeoutMillis());
       channel.configureBlocking(false);
       selector = Selector.open();
@@ -143,6 +142,9 @@ public final class TLSConnection implements Transport {
       tls = new TLSStream(settings.sslEngineFactory().create(route.host(), route.port()), this);
       tls.handshake(deadline);
       established = true;
+    } catch (ProxyHandler.TunnelRejected rejection) {
+      // The exchange owns the final proxy response and releases the socket after reading its body.
+      throw rejection;
     } catch (IOException | RuntimeException e) {
       abort();
       throw e;
@@ -159,6 +161,13 @@ public final class TLSConnection implements Transport {
   @Override
   public OutputStream output() {
     return output;
+  }
+
+  private Socket openSocket() throws IOException {
+    ensureOpen();
+    channel = SocketChannel.open();
+    ensureOpen();
+    return channel.socket();
   }
 
   static long deadline(int timeoutMillis) {

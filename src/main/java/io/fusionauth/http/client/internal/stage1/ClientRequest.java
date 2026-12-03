@@ -20,9 +20,15 @@ import java.util.List;
 import java.util.Map;
 
 import io.fusionauth.http.HTTPMethod;
+import io.fusionauth.http.client.Authenticator;
 import io.fusionauth.http.client.internal.stage4.RequestBody;
 
-public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, RequestBody body, String compression) {
+public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, RequestBody body,
+                            String compression, Authenticator authenticator) {
+  public ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, RequestBody body, String compression) {
+    this(method, uri, headers, body, compression, null);
+  }
+
   public ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, String>> headers, byte[] body) {
     this(method, uri, headers, body == null ? null : RequestBody.bytes(body), null);
   }
@@ -39,5 +45,9 @@ public record ClientRequest(HTTPMethod method, URI uri, List<Map.Entry<String, S
     String scheme = uri.getScheme();
     return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) && uri.getHost() != null &&
         uri.getRawUserInfo() == null && uri.getPort() != 0 && uri.getPort() <= 65_535 && !uri.getRawAuthority().endsWith(":");
+  }
+
+  public ClientRequest withHeaders(List<Map.Entry<String, String>> fields) {
+    return new ClientRequest(method, uri, List.copyOf(fields), body, compression, authenticator);
   }
 }

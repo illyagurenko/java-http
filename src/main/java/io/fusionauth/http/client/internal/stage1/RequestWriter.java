@@ -45,18 +45,24 @@ public final class RequestWriter {
     return ch == '`' || ch <= 127 && HTTPTools.isTokenCharacter((byte) ch);
   }
 
-  public static void write(ClientRequest request, OutputStream output) throws IOException {
-    URI uri = request.uri();
+  public static String originTarget(URI uri) {
     String path = uri.getRawPath();
-    StringBuilder head = new StringBuilder()
-        .append(request.method().name()).append(' ').append(path.isEmpty() ? "/" : path);
-    if (uri.getRawQuery() != null) {
-      head.append('?').append(uri.getRawQuery());
-    }
+    return (path.isEmpty() ? "/" : path) + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+  }
 
+  public static void write(ClientRequest request, OutputStream output) throws IOException {
+    write(request, originTarget(request.uri()), output);
+  }
+
+  public static void write(ClientRequest request, String target, OutputStream output) throws IOException {
+    URI uri = request.uri();
+    StringBuilder head = new StringBuilder().append(request.method().name()).append(' ').append(target);
     head.append(' ').append(Protocols.HTTTP1_1).append("\r\n");
-    String host = ClientRequest.port(uri) == ClientRequest.defaultPort(uri) ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
-    appendHeader(head, Headers.Host, host);
+    String authority = uri.getRawAuthority();
+    if (target.startsWith("/")) {
+      authority = ClientRequest.port(uri) == ClientRequest.defaultPort(uri) ? uri.getHost() : uri.getHost() + ":" + uri.getPort();
+    }
+    appendHeader(head, Headers.Host, authority);
 
     RequestBody body = request.body();
     long length = body == null ? 0 : body.length();

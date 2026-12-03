@@ -186,7 +186,9 @@ public final class HTTPClient implements AutoCloseable {
   }
 
   private HTTPResponse response(URI uri, ResponseParser.Result parsed) {
-    cookieStore.receive(uri, parsed.headers().getOrDefault(Headers.SetCookie, List.of()));
+    if (!parsed.proxyResponse()) {
+      cookieStore.receive(uri, parsed.headers().getOrDefault(Headers.SetCookie, List.of()));
+    }
     return new HTTPResponse(uri, parsed.statusCode(), parsed.headers(), parsed.body());
   }
 }
