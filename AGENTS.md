@@ -46,6 +46,8 @@ $javaHttpOnlineArgs = $javaHttpMavenArgs | Where-Object { $_ -ne '-o' }
 
 Для запуска из IDEA используйте сохранённую конфигурацию `Java HTTP TestNG` на JDK 21. Для прямого запуска TestNG нужны `@argfile`, параметры `--add-exports` из конфигурации и слушатель `io.fusionauth.http.BaseTest$TestListener`, который инициализирует тестовый логгер. Временная конфигурация `<default>` может не унаследовать эти параметры. Прямой запуск включает длительные тесты, в том числе `ChunkedTest.performanceChunked` с 15 000 запросов на каждый протокол.
 
+Если IDEA снова выбирает временный `<default>` с пустыми `<listeners />`, восстановите параметры и в существующих временных запусках из `.idea/workspace.xml`. Изменение шаблона TestNG действует на создаваемые конфигурации. В сохранённой конфигурации и шаблоне явно закреплены JDK 21, `ARGS_FILE`, корень проекта и слушатель. Экспорты `sun.security.x509` и `sun.security.util` заданы для `io.fusionauth.http,ALL-UNNAMED`, чтобы поддержать модульный запуск и classpath. При вставке элементов в XML сохраняйте четырёхпробельный отступ дочерних элементов `configuration`.
+
 Слушатель `BaseTest$TestListener` включает аргументы `@DataProvider` в имя файла лога. Для новых параметризованных тестов передавайте числовые индексы или имена без специальных символов, а URL, HTTP-сообщения и управляющие символы храните внутри таблицы случаев. Иначе на Windows возникает `InvalidPathException`.
 
 Если Maven завершает `testCompile` с `Fatal error compiling` и путём к JAR в локальном кэше при запуске в ограниченной среде агента, повторите ту же команду с разрешением на запуск вне песочницы. Например, для первого этапа используйте `& $javaHttpMaven @javaHttpMavenArgs '-Dtest=Stage1ClientUnitTest,Stage1ClientIntegrationTest' test`.
