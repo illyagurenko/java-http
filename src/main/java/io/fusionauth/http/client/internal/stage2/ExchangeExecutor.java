@@ -45,6 +45,7 @@ import io.fusionauth.http.client.internal.stage4.RequestBody;
 import io.fusionauth.http.client.internal.stage5.AuthExchange;
 import io.fusionauth.http.client.internal.stage5.Origin;
 import io.fusionauth.http.client.internal.stage5.ProxyHandler;
+import io.fusionauth.http.client.internal.stage6.StaleConnectionRetry;
 
 /** Runs request exchanges and owns the client transport resources. */
 public final class ExchangeExecutor implements AutoCloseable {
@@ -150,6 +151,7 @@ public final class ExchangeExecutor implements AutoCloseable {
     private final RequestBody source;
     private final FutureTask<Void> task;
     private volatile ConnectionLease lease;
+    private boolean staleRetried;
 
     private Exchange(ClientRequest request) {
       source = request.body();
@@ -249,6 +251,9 @@ public final class ExchangeExecutor implements AutoCloseable {
           outgoing = AuthExchange.withHeader(outgoing, ProxyHandler.Authorization, origin.header());
         }
         var parsed = send(outgoing, target, forward);
+        if (parsed == null) {
+          continue;
+        }
         HTTPResponse response = responseFactory.apply(request.uri(), parsed);
         boolean keepResponse = false;
         try {
@@ -273,6 +278,7 @@ public final class ExchangeExecutor implements AutoCloseable {
 
     private ResponseParser.Result send(ClientRequest request, String target, boolean forward) throws IOException {
       Connection connection = lease.connection();
+      boolean monitor = connection.connected() && !staleRetried && StaleConnectionRetry.permitted(request);
       try {
         connection.connect(settings);
       } catch (ProxyHandler.TunnelRejected rejection) {
@@ -284,9 +290,29 @@ public final class ExchangeExecutor implements AutoCloseable {
       } finally {
         closeSource();
       }
-      var head = ResponseParser.readHead(connection.input());
+      var head = readHead(connection, monitor);
+      if (head == null) {
+        return null;
+      }
       return ResponseParser.readBody(request.method(), head, connection.input(), lease::finish,
                                      settings.maxBufferedBodyBytes(), forward && head.statusCode() == ProxyHandler.ProxyChallenge);
+    }
+
+    private ResponseParser.Head readHead(Connection connection, boolean monitor) throws IOException {
+      if (!monitor) {
+        return ResponseParser.readHead(connection.input());
+      }
+      var response = new StaleConnectionRetry(connection.input());
+      try {
+        return ResponseParser.readHead(response);
+      } catch (IOException failure) {
+        if (finished.get() || !response.isStale(failure)) {
+          throw failure;
+        }
+        staleRetried = true;
+        lease.close();
+        return null;
+      }
     }
 
     private void closeSource() {

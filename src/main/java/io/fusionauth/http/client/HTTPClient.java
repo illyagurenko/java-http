@@ -30,8 +30,13 @@ import io.fusionauth.http.client.internal.stage2.Transport;
 
 /**
  * Thread-safe HTTP/1.1 client with HTTP and HTTPS support. Requests use virtual threads and a shared pool of TCP connections.
- * Read or close each response before releasing it. Closing the client cancels outstanding requests
- * and closes idle and active connections.
+ * The caller owns each delivered response and must close it or consume its body. Closing the client cancels outstanding
+ * requests and closes idle and active connections.
+ *
+ * <p>Transport and protocol failures are reported as {@link IOException}. Phase timeouts use
+ * {@link java.net.SocketTimeoutException}; TLS failures use {@link javax.net.ssl.SSLException}.
+ * Asynchronous requests complete exceptionally with the corresponding cause. Cancelling an unfinished future aborts
+ * its exchange. Once a response is delivered, close that response to abandon its body.
  *
  * <pre>{@code
  * try (HTTPClient client = new HTTPClient();
@@ -96,7 +101,7 @@ public final class HTTPClient implements AutoCloseable {
    * @param url an absolute HTTP or HTTPS URL
    * @return the response with its final status and headers
    * @throws IllegalArgumentException if the URL is invalid
-   * @throws IOException if execution fails or the client is closed
+   * @throws IOException if execution fails, including timeouts and TLS errors, or the client is closed
    */
   public HTTPResponse get(String url) throws IOException {
     return request(HTTPMethod.GET, url).execute();

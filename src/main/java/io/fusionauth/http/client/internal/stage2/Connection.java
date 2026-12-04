@@ -47,6 +47,10 @@ final class Connection implements AutoCloseable {
     return input;
   }
 
+  boolean connected() {
+    return input != null;
+  }
+
   OutputStream output() {
     return output;
   }

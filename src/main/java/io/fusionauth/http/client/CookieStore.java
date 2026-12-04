@@ -20,6 +20,7 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -79,15 +80,24 @@ public final class CookieStore {
         .toList();
   }
 
-  synchronized void receive(URI uri, List<String> values) {
+  void receive(URI uri, List<String> values) {
     String host = host(uri);
     if (host == null || values.isEmpty()) {
       return;
     }
-    Instant now = clock.instant();
-    expire(now);
+    var pending = new ArrayList<Pending>();
     for (String value : values) {
-      store(uri, host, now, value);
+      Pending cookie = prepare(uri, host, value);
+      if (cookie != null) {
+        pending.add(cookie);
+      }
+    }
+    Instant now = clock.instant();
+    synchronized (this) {
+      expire(now);
+      for (Pending cookie : pending) {
+        store(cookie, now, secure(uri));
+      }
     }
   }
 
@@ -95,18 +105,18 @@ public final class CookieStore {
     cookies.values().removeIf(cookie -> !cookie.expires().isAfter(now));
   }
 
-  private void store(URI uri, String host, Instant now, String value) {
+  private static Pending prepare(URI uri, String host, String value) {
     Cookie cookie;
     try {
       // The shared parser uses DateTools for Expires. A final separator also terminates quoted values.
       cookie = Cookie.fromResponseHeader(value + ";");
     } catch (IllegalArgumentException | IndexOutOfBoundsException ignored) {
-      return;
+      return null;
     }
     if (cookie == null || cookie.name == null || cookie.value == null ||
         !RequestWriter.isFieldName(cookie.name) || !cookie.value.chars().allMatch(CookieStore::cookieOctet) ||
         (cookie.secure && !secure(uri))) {
-      return;
+      return null;
     }
 
     boolean hostOnly = cookie.domain == null || cookie.domain.isBlank();
@@ -115,23 +125,30 @@ public final class CookieStore {
       try {
         domain = IDN.toASCII(cookie.domain.strip().replaceFirst("^\\.", ""), IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.ROOT);
       } catch (IllegalArgumentException ignored) {
-        return;
+        return null;
       }
       if (!domainMatches(host, domain)) {
-        return;
+        return null;
       }
       if (ipLiteral(host) || !PublicSuffixes.permitsDomain(domain)) {
         if (!domain.equals(host)) {
-          return;
+          return null;
         }
         hostOnly = true;
       }
     }
 
     String path = cookie.path != null && cookie.path.startsWith("/") ? cookie.path : defaultPath(uri);
-    Key key = new Key(cookie.name, domain, path);
+    cookie.domain = domain;
+    cookie.path = path;
+    return new Pending(new Key(cookie.name, domain, path), cookie, hostOnly);
+  }
+
+  private void store(Pending pending, Instant now, boolean secure) {
+    Key key = pending.key();
+    Cookie cookie = pending.cookie();
     Stored previous = cookies.get(key);
-    if (previous != null && previous.cookie().secure && !secure(uri)) {
+    if (previous != null && previous.cookie().secure && !secure) {
       return;
     }
 
@@ -139,9 +156,7 @@ public final class CookieStore {
     if (!expires.isAfter(now)) {
       cookies.remove(key);
     } else {
-      cookie.domain = domain;
-      cookie.path = path;
-      cookies.put(key, new Stored(new Cookie(cookie), hostOnly, expires));
+      cookies.put(key, new Stored(new Cookie(cookie), pending.hostOnly(), expires));
     }
   }
 
@@ -191,6 +206,9 @@ public final class CookieStore {
   }
 
   private record Key(String name, String domain, String path) {
+  }
+
+  private record Pending(Key key, Cookie cookie, boolean hostOnly) {
   }
 
   private record Stored(Cookie cookie, boolean hostOnly, Instant expires) {

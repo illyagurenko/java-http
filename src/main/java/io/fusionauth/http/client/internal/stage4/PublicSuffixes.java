@@ -40,7 +40,16 @@ public final class PublicSuffixes {
       return false;
     }
     String tld = domain.substring(domain.lastIndexOf('.') + 1);
-    Set<String> rules = Rules.computeIfAbsent(tld, PublicSuffixes::load);
+    Set<String> rules = Rules.get(tld);
+    if (rules == null) {
+      rules = load(tld);
+      if (rules != null) {
+        Set<String> cached = Rules.putIfAbsent(tld, rules);
+        if (cached != null) {
+          rules = cached;
+        }
+      }
+    }
     return rules != null && !rules.isEmpty() &&
         (rules.contains("!" + domain) || !(rules.contains(domain) || rules.contains("*." + domain.substring(firstDot + 1))));
   }

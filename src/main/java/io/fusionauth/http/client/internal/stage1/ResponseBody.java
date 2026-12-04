@@ -24,6 +24,7 @@ import java.nio.charset.Charset;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -125,21 +126,36 @@ public final class ResponseBody {
   }
 
   private final class BodyStream extends InputStream {
+    private final ReentrantLock lock = new ReentrantLock();
     private InputStream decoded;
     private boolean eof;
     private final byte[] single = new byte[1];
 
     @Override
-    public synchronized int read() throws IOException {
-      return read(single, 0, 1) == -1 ? -1 : single[0] & 0xFF;
+    public int read() throws IOException {
+      lock.lock();
+      try {
+        return readLocked(single, 0, 1) == -1 ? -1 : single[0] & 0xFF;
+      } finally {
+        lock.unlock();
+      }
     }
 
     @Override
-    public synchronized int read(byte[] bytes, int offset, int count) throws IOException {
+    public int read(byte[] bytes, int offset, int count) throws IOException {
       Objects.checkFromIndexSize(offset, count, bytes.length);
       if (count == 0) {
         return 0;
       }
+      lock.lock();
+      try {
+        return readLocked(bytes, offset, count);
+      } finally {
+        lock.unlock();
+      }
+    }
+
+    private int readLocked(byte[] bytes, int offset, int count) throws IOException {
       if (eof) {
         return -1;
       }
@@ -175,11 +191,17 @@ public final class ResponseBody {
 
     @Override
     public void close() throws IOException {
+      // Discard the connection first so a peer stalled in read releases the decoder lock.
       finish(false);
-      closeDecoder();
+      lock.lock();
+      try {
+        closeDecoder();
+      } finally {
+        lock.unlock();
+      }
     }
 
-    private synchronized void closeDecoder() throws IOException {
+    private void closeDecoder() throws IOException {
       if (decoded != null) {
         InputStream stream = decoded;
         decoded = null;
@@ -187,5 +209,4 @@ public final class ResponseBody {
       }
     }
   }
-
 }

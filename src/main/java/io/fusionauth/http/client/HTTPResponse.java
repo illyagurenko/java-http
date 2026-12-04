@@ -33,8 +33,9 @@ import io.fusionauth.http.client.internal.stage1.ResponseBody;
 import io.fusionauth.http.util.HTTPTools;
 
 /**
- * Final HTTP response. Reading the body as a string releases its connection. Close the response if you
- * only need its status or headers. Status and headers remain available after closing.
+ * Final HTTP response with immutable status and headers. Choose one body consumption method and one reader.
+ * Reading to EOF releases the connection. Closing the response also closes its body stream and discards an unfinished exchange.
+ * Status and headers remain available after closing.
  */
 public final class HTTPResponse implements AutoCloseable {
   private final ResponseBody body;

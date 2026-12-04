@@ -35,7 +35,8 @@ import io.fusionauth.http.client.internal.stage4.ContentCoding;
 import io.fusionauth.http.client.internal.stage4.RequestBody;
 
 /**
- * Mutable builder for repeated, sequential execution. Each execution uses a snapshot of the request.
+ * Mutable, non-thread-safe builder for sequential use. Each execution snapshots the request.
+ * A body supplied as an input stream can be sent only once.
  *
  * <pre>{@code
  * try (HTTPClient client = new HTTPClient();
