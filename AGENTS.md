@@ -46,6 +46,8 @@ $javaHttpOnlineArgs = $javaHttpMavenArgs | Where-Object { $_ -ne '-o' }
 
 Для запуска из IDEA используйте сохранённую конфигурацию `Java HTTP TestNG` на JDK 21. Для прямого запуска TestNG нужны `@argfile`, параметры `--add-exports` из конфигурации и слушатель `io.fusionauth.http.BaseTest$TestListener`, который инициализирует тестовый логгер. Временная конфигурация `<default>` может не унаследовать эти параметры. Прямой запуск включает длительные тесты, в том числе `ChunkedTest.performanceChunked` с 15 000 запросов на каждый протокол.
 
+Если IDEA снова выбирает временный `<default>` с пустыми `<listeners />`, восстановите параметры и в существующих временных запусках из `.idea/workspace.xml`. Изменение шаблона TestNG действует на создаваемые конфигурации. В сохранённой конфигурации и шаблоне явно закреплены JDK 21, `ARGS_FILE`, корень проекта и слушатель. Экспорты `sun.security.x509` и `sun.security.util` заданы для `io.fusionauth.http,ALL-UNNAMED`, чтобы поддержать модульный запуск и classpath. При вставке элементов в XML сохраняйте четырёхпробельный отступ дочерних элементов `configuration`.
+
 Слушатель `BaseTest$TestListener` включает аргументы `@DataProvider` в имя файла лога. Для новых параметризованных тестов передавайте числовые индексы или имена без специальных символов, а URL, HTTP-сообщения и управляющие символы храните внутри таблицы случаев. Иначе на Windows возникает `InvalidPathException`.
 
 Если Maven завершает `testCompile` с `Fatal error compiling` и путём к JAR в локальном кэше при запуске в ограниченной среде агента, повторите ту же команду с разрешением на запуск вне песочницы. Например, для первого этапа используйте `& $javaHttpMaven @javaHttpMavenArgs '-Dtest=Stage1ClientUnitTest,Stage1ClientIntegrationTest' test`.
@@ -90,6 +92,8 @@ git diff --check HEAD -- src
 - Добавляйте минимальный пример использования новых публичных возможностей в Javadoc (`{@snippet}` или `<pre>{@code ...}</pre>`) или в подходящий раздел `docs/`. Пример должен использовать реальные имена классов и методов. Обновляйте его при изменении API и проверяйте его на JDK 21.
 
 ## Уточнения для агента
+
+- При падении `CoreTest.performance` с `expected [1] but found [2]` проверьте лог на `Closing connection` и `writingSlow`/`readingSlow`. Для этого теста с короткими последовательными ответами отключены пороги скорости через `withMinimumReadThroughput(-1)` и `withMinimumWriteThroughput(-1)`, чтобы закрытие по скорости не влияло на проверку keep-alive. Расчёт скорости сервера находится в `src/main/java/io/fusionauth/http/server/io/Throughput.java`.
 
 - При переносе лицензионного заголовка в новый Java-файл копируйте только комментарий до `*/`. В файлах клиента первой строкой после него уже идёт `package`; второй `package` приводит к ошибке javac `class, interface, enum, or record expected`.
 - Для подсчёта принятых TCP-соединений используйте `ThreadSafeCountingInstrumenter#getAcceptedConnections()`. У `CountingInstrumenter` такого метода нет.

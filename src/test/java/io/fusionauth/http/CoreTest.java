@@ -591,7 +591,12 @@ public class CoreTest extends BaseTest {
 
     int iterations = 100_000;
     CountingInstrumenter instrumenter = new CountingInstrumenter();
-    try (var client = makeClient(scheme, null); var ignore = makeServer(scheme, handler, instrumenter).start()) {
+    // This benchmark measures keep-alive with small sequential responses. Throughput limits would make
+    // connection reuse depend on the machine's request rate and can close a healthy connection.
+    try (var client = makeClient(scheme, null); var ignore = makeServer(scheme, handler, instrumenter)
+        .withMinimumReadThroughput(-1)
+        .withMinimumWriteThroughput(-1)
+        .start()) {
       URI uri = makeURI(scheme, "");
       long start = System.currentTimeMillis();
       for (int i = 0; i < iterations; i++) {
