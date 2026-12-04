@@ -93,6 +93,8 @@ git diff --check HEAD -- src
 
 ## Уточнения для агента
 
+- При падении `CoreTest.performance` с `expected [1] but found [2]` проверьте лог на `Closing connection` и `writingSlow`/`readingSlow`. Для этого теста с короткими последовательными ответами отключены пороги скорости через `withMinimumReadThroughput(-1)` и `withMinimumWriteThroughput(-1)`, чтобы закрытие по скорости не влияло на проверку keep-alive. Расчёт скорости сервера находится в `src/main/java/io/fusionauth/http/server/io/Throughput.java`.
+
 - При переносе лицензионного заголовка в новый Java-файл копируйте только комментарий до `*/`. В файлах клиента первой строкой после него уже идёт `package`; второй `package` приводит к ошибке javac `class, interface, enum, or record expected`.
 - Для подсчёта принятых TCP-соединений используйте `ThreadSafeCountingInstrumenter#getAcceptedConnections()`. У `CountingInstrumenter` такого метода нет.
 - `getClosedConnections()` не учитывает обычное закрытие сокета клиентом. В нагрузочном тесте закройте клиент при ещё работающем слушателе и дождитесь `ThreadSafeCountingInstrumenter#getWorkers() == 0`. Для точной проверки EOF используйте loopback-фикстуру.
